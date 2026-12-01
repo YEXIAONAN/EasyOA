@@ -122,7 +122,7 @@ v0.2.0 包含成员移除后的任务 / 通知范围、审批并发和过期请�
 
 访问启动器显示的 HTTPS 地址，首次进入 `/setup` 设置组织名称与 ROOT 账号，初始化完成后登录工作台。本机试用可使用 `install --self-signed-tls`；Windows 使用 `.\easyoactl.ps1`，详细步骤见部署指南。
 
-**当前版本为 v0.2.0（Stable）。** 仅从 [GitHub Releases](https://github.com/YEXIAONAN/EasyOA/releases) 下载已发布的签名资产；发布完成前不提供未签名包。当前源码可按下方方式运行；旧版 v0.1.1 的安装方式以对应 Tag 文档为准。
+**当前版本为 v0.2.0（Stable）。** 已发布 [v0.2.0 Stable 签名资产](https://github.com/YEXIAONAN/EasyOA/releases/tag/v0.2.0)；仅从 GitHub Releases 下载并先验证签名。当前源码可按下方方式运行；旧版 v0.1.1 的安装方式以对应 Tag 文档为准。
 
 ### 运行当前源码
 

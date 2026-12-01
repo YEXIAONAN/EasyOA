@@ -1,6 +1,6 @@
 # EasyOA Distribution / Release 验收记录
 
-历史官方 RC 结论（2026-10-11）：**READY FOR RC TESTING**。官方 `v0.2.0-rc.1` 已自动签名发布并通过 GitHub 重新下载、安装、业务、备份恢复与重启验收。Stable `v0.2.0` 发布准备与本轮修复见文末；下文按批次保留历史证据。
+历史官方 RC 结论（2026-10-11）：**READY FOR RC TESTING**。官方 `v0.2.0-rc.1` 已自动签名发布并通过 GitHub 重新下载、安装、业务、备份恢复与重启验收。Stable `v0.2.0` 已于 2026-12-01 签名发布，远端与本地资产复核见文末；下文按批次保留历史证据。
 
 2026-10-19 的本地可靠性与安全修复见文末独立记录；不会替换下文历史验收结论。
 
@@ -294,4 +294,23 @@ v0.2.0 在 v0.2.0-rc.1 基础上合并成员移除后的任务 / 通知范围、
 | Compose | 生产 / 开发 Compose 使用 `.env.example` 插值校验通过 |
 | 版本与空白 | `version.py --tag v0.2.0`、`git diff --check` 通过 |
 
-本机默认 `python3` 为 3.9，低于项目要求的 3.11；以上脚本 Gate 使用 `python3.12` 执行。远端 `v0.2.0` Tag、Release Workflow、六资产上传、GitHub 下载验签、干净安装、备份恢复和旧部署升级演练尚未执行；本节不把本地 Gate 当作官方发布证据，实际结果在远端执行后追加。
+本机默认 `python3` 为 3.9，低于项目要求的 3.11；以上脚本 Gate 使用 `python3.12` 执行。
+
+### 远端发布与资产复核（2026-12-01）
+
+`main` 已从 `3d42173` 快进到 `1cdb419`，annotated Tag `v0.2.0` 已推送。Release Workflow [46624071972](https://github.com/YEXIAONAN/EasyOA/actions/runs/46624071972) 的 `validate`、六项 CI 与 `publish` 共 8 个 Job 全部成功。首次运行时 macOS 启动脚本 Job 未执行任何 step，等待约 15 分钟后被取消，`publish` 因此跳过；未修改代码，重跑全部 Job 后通过。
+
+[EasyOA v0.2.0](https://github.com/YEXIAONAN/EasyOA/releases/tag/v0.2.0) 为普通 Release（非 Draft、非 Pre-release），发布于 2026-12-01，六项资产全部上传：
+
+| 资产 | 字节 |
+| --- | --- |
+| `EasyOA-v0.2.0.tar.gz` | 373798760 |
+| `EasyOA-v0.2.0.tar.gz.sha256` | 87 |
+| `EasyOA-v0.2.0.tar.gz.sha256.sig` | 64 |
+| `manifest.sha256` | 10247 |
+| `manifest.sig` | 64 |
+| `release-public-key.pem` | 113 |
+
+从 GitHub 重新下载后完成独立复核：发布公钥 SHA-256 为 `e2c69ba57ddfd64386879d4533ef9ffb806c5daf4d62db7c067f3835683ed7ff`，与仓库 `integrity/release-public-key.pem` 一致；`manifest.sig` 与 `EasyOA-v0.2.0.tar.gz.sha256.sig` 均通过 Ed25519 验证；归档 SHA-256 为 `8799d9fdf2b9ca89b68010ef8b813235e38eaa9edf669e4e7097c7e8bc35e684`，与发布校验值一致；包内 `integrity/manifest.sha256`、`integrity/release-public-key.pem` 与下载副本哈希一致；`./easyoactl verify` 通过（98 个受保护文件，签名有效）。归档 117 个条目，包含 API jar、前端 dist、`release-images.tar.gz`（nginx 1.27-alpine、postgres 16-alpine 与两个 v0.2.0 服务镜像）、Compose、脚本和完整性元数据，未发现 `.env`、`.git`、私钥、`.ai-local`、`node_modules` 或 `target`。
+
+干净安装、启动 / 健康检查、数据库 + 附件备份恢复和 v0.2.0-rc.1 升级演练未在本轮执行，不作为已完成项记录。

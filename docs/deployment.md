@@ -2,7 +2,7 @@
 
 从 v0.2.0 起，新的 Community Edition 使用 **AGPL-3.0-only**；历史 MIT 版本保持原许可证。生产统一入口为 `easyoactl`，默认显示帮助。源码开发使用 `easyoactl dev`。
 
-**当前版本为 v0.2.0（Stable）。** 本文的安装步骤用于 v0.2.0 签名包；发布完成后先确认 GitHub Releases 已提供该 Tag 及六项签名资产。当前源码的本地运行方式见源码仓库中的 `docs/DEVELOPMENT.md`。旧版部署按对应 Tag 的文档执行，不混用入口。
+**当前版本为 v0.2.0（Stable）。** 已发布 v0.2.0 签名包；安装前先确认 GitHub Releases 的该 Tag 及六项签名资产，并按本文验证公钥、签名与校验值。当前源码的本地运行方式见源码仓库中的 `docs/DEVELOPMENT.md`。旧版部署按对应 Tag 的文档执行，不混用入口。
 
 本文保留 `deployment.md` 路径，因为发行保护清单、打包流程和回归测试已使用该路径；它是部署配置与运维说明的唯一主文档。
 

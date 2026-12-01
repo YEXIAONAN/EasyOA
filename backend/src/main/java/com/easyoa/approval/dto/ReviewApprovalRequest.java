@@ -1,6 +1,7 @@
 package com.easyoa.approval.dto;
 
 import jakarta.validation.constraints.Size;
+import io.swagger.v3.oas.annotations.media.Schema;
 
 /**
  * 审批操作（同意 / 拒绝 / 退回）。
@@ -9,5 +10,7 @@ import jakarta.validation.constraints.Size;
  */
 public record ReviewApprovalRequest(
         @Size(max = 1000, message = "审批意见过长")
-        String comment) {
+        String comment,
+        @Schema(description = "详情中的 commandVersion；缺失或过期返回 409", requiredMode = Schema.RequiredMode.REQUIRED)
+        Long expectedVersion) {
 }

@@ -210,7 +210,7 @@ class ApprovalIntegrationTest extends AbstractIntegrationTest {
         Long second = submit(f.memberSession(), templateId, "预算 2", Map.of());
         mockMvc.perform(post("/api/approvals/{id}/withdraw", second).session(f.adminSession()).with(csrf()))
                 .andExpect(status().isForbidden());
-        mockMvc.perform(post("/api/approvals/{id}/withdraw", second).session(f.memberSession()).with(csrf()))
+        mockMvc.perform(post("/api/approvals/{id}/withdraw", second).session(f.memberSession()).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(json(Map.of("expectedVersion", commandVersion(second)))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status").value("CANCELLED"));
         // 撤回后不能再次审批
@@ -232,14 +232,14 @@ class ApprovalIntegrationTest extends AbstractIntegrationTest {
         mockMvc.perform(post("/api/approvals/{id}/transfer", instanceId)
                         .session(f.rootSession()).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(json(Map.of("fromUserId", f.adminId(), "toUserId", f.memberId()))))
+                        .content(json(Map.of("expectedVersion", commandVersion(instanceId), "fromUserId", f.adminId(), "toUserId", f.memberId()))))
                 .andExpect(status().isUnprocessableEntity());
 
         // 转交给 finance
         mockMvc.perform(post("/api/approvals/{id}/transfer", instanceId)
                         .session(f.rootSession()).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(json(Map.of("fromUserId", f.adminId(), "toUserId", f.financeId(),
+                        .content(json(Map.of("expectedVersion", commandVersion(instanceId), "fromUserId", f.adminId(), "toUserId", f.financeId(),
                                 "comment", "原审批人出差，转交处理"))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.nodes[0].approvers[1].user.id").value(f.financeId()))
@@ -247,7 +247,7 @@ class ApprovalIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.data.nodes[0].approvers[1].transferredIn").value(true));
 
         // 原审批人已退出：不能再审批；新审批人可以
-        review(f.adminSession(), instanceId, "approve", null, 403);
+        review(f.adminSession(), instanceId, "approve", null, 409);
         review(f.financeSession(), instanceId, "approve", "已接替处理", 200);
         assertThat(approvalDetail(f.memberSession(), instanceId).path("status").asText()).isEqualTo("APPROVED");
 
@@ -380,6 +380,7 @@ class ApprovalIntegrationTest extends AbstractIntegrationTest {
     private org.springframework.test.web.servlet.ResultActions review(MockHttpSession session, Long instanceId,
             String action, String comment, int expectedStatus) throws Exception {
         Map<String, Object> body = new HashMap<>();
+        body.put("expectedVersion", commandVersion(instanceId));
         if (comment != null) {
             body.put("comment", comment);
         }
@@ -389,6 +390,8 @@ class ApprovalIntegrationTest extends AbstractIntegrationTest {
                         .content(json(body)))
                 .andExpect(status().is(expectedStatus));
     }
+
+    private long commandVersion(Long id) { return jdbcTemplate.queryForObject("select version from approval_instances where id=?", Long.class, id); }
 
     private JsonNode approvalDetail(MockHttpSession session, Long instanceId) throws Exception {
         MvcResult result = mockMvc.perform(get("/api/approvals/{id}", instanceId).session(session))

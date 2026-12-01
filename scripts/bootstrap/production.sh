@@ -130,7 +130,7 @@ run_production() {
   # Compose gives ambient environment variables precedence over --env-file.
   # Pin the deployment keys to the configuration that was actually validated.
   local key value
-  for key in POSTGRES_DB POSTGRES_USER POSTGRES_PASSWORD EASYOA_SESSION_SECRET EASYOA_BASE_URL EASYOA_HTTP_PORT EASYOA_HTTPS_PORT EASYOA_TLS_CERT_DIR; do
+  for key in POSTGRES_DB POSTGRES_USER POSTGRES_PASSWORD EASYOA_SESSION_SECRET EASYOA_TOTP_ENCRYPTION_KEY EASYOA_TOTP_KEY_VERSION EASYOA_TOTP_PREVIOUS_KEY EASYOA_TOTP_PREVIOUS_KEY_VERSION EASYOA_TOTP_LEGACY_SESSION_SECRET EASYOA_TOTP_MIGRATE_ON_START EASYOA_BASE_URL EASYOA_HTTP_PORT EASYOA_HTTPS_PORT EASYOA_TLS_CERT_DIR; do
     value="$(env_get "$ROOT" "$key" || true)"
     if [ -n "$value" ]; then export "$key=$value"; else unset "$key"; fi
   done

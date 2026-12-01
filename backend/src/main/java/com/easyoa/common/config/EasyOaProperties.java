@@ -58,11 +58,31 @@ public class EasyOaProperties {
 
         /**
          * 会话安全主密钥：用于 HMAC 签名会话标识（数据库只保存签名值），
-         * 未来用于加密 TOTP Secret 等敏感字段。
+         * 不用于 TOTP 加密。
          */
         @NotBlank
         @Size(min = 32, message = "security.session-secret 长度必须不少于 32 字符")
         private String sessionSecret;
+
+        private String totpEncryptionKey;
+        private String totpKeyVersion = "1";
+        private String totpPreviousKey;
+        private String totpPreviousKeyVersion;
+        private String totpLegacySessionSecret;
+        private boolean totpMigrateOnStart;
+
+        public String getTotpEncryptionKey() { return totpEncryptionKey; }
+        public void setTotpEncryptionKey(String value) { this.totpEncryptionKey = value; }
+        public String getTotpKeyVersion() { return totpKeyVersion; }
+        public void setTotpKeyVersion(String value) { this.totpKeyVersion = value; }
+        public String getTotpPreviousKey() { return totpPreviousKey; }
+        public void setTotpPreviousKey(String value) { this.totpPreviousKey = value; }
+        public String getTotpPreviousKeyVersion() { return totpPreviousKeyVersion; }
+        public void setTotpPreviousKeyVersion(String value) { this.totpPreviousKeyVersion = value; }
+        public String getTotpLegacySessionSecret() { return totpLegacySessionSecret; }
+        public void setTotpLegacySessionSecret(String value) { this.totpLegacySessionSecret = value; }
+        public boolean isTotpMigrateOnStart() { return totpMigrateOnStart; }
+        public void setTotpMigrateOnStart(boolean value) { this.totpMigrateOnStart = value; }
 
         /** 会话有效期，与 server.servlet.session.timeout 保持一致。 */
         private Duration sessionTimeout = Duration.ofMinutes(480);

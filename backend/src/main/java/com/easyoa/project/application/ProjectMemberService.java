@@ -106,6 +106,7 @@ public class ProjectMemberService {
             throw ApiException.forbidden("只有项目负责人可以移除副负责人");
         }
 
+        // 保留任务主副负责人 / 协作者及审计作为历史证据；读取与通知按当前项目成员关系收敛。
         projectMemberRepository.delete(target);
         auditService.record(AuditEntry.action(AuditActions.PROJECT_MEMBER_REMOVED, RiskLevel.ELEVATED)
                 .resource("PROJECT", projectId)

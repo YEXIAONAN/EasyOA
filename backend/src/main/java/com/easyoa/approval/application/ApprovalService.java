@@ -172,6 +172,7 @@ public class ApprovalService {
 
         return new ApprovalDetailView(
                 instance.getId(),
+                instance.getVersion(),
                 instance.getTitle(),
                 instance.getTemplate().getName(),
                 instance.getTemplateVersionNo(),
@@ -229,6 +230,7 @@ public class ApprovalService {
     /** 修改表单（仅 DRAFT / RETURNED，由申请人本人操作）。 */
     @Transactional
     public ApprovalDetailView updateForm(Long instanceId, UpdateApprovalFormRequest request) {
+        lockInstance(instanceId);
         ApprovalInstance instance = permissionService.requireApplicant(instanceId);
         if (!instance.getStatus().isFormEditable()) {
             throw ApiException.conflict("审批已进入流程，表单不可修改（可撤回或等待退回）");
@@ -247,6 +249,7 @@ public class ApprovalService {
     /** 提交审批：解析动态审批人并生成快照；解析不出合法审批人则禁止提交。 */
     @Transactional
     public ApprovalDetailView submit(Long instanceId) {
+        lockInstance(instanceId);
         SecurityUser actor = permissionService.requireAuthenticated();
         ApprovalInstance instance = permissionService.requireApplicant(instanceId);
         if (!instance.getStatus().isFormEditable()) {
@@ -306,9 +309,10 @@ public class ApprovalService {
 
     /** 同意：ANY_ONE 直接进入下一节点；ALL 需全部待审批人通过。 */
     @Transactional
-    public ApprovalDetailView approve(Long instanceId, String comment) {
+    public ApprovalDetailView approve(Long instanceId, String comment, Long expectedVersion) {
+        lockInstance(instanceId);
         SecurityUser actor = permissionService.requireAuthenticated();
-        ApprovalPermissionService.PendingApprover context = permissionService.requirePendingApprover(instanceId);
+        ApprovalPermissionService.PendingApprover context = pendingCommand(instanceId, expectedVersion);
         Instant now = Instant.now();
         context.approver().approve(normalize(comment), now);
         approverRepository.save(context.approver());
@@ -354,9 +358,10 @@ public class ApprovalService {
 
     /** 拒绝（必须填写原因）：实例直接终止。 */
     @Transactional
-    public ApprovalDetailView reject(Long instanceId, String comment) {
+    public ApprovalDetailView reject(Long instanceId, String comment, Long expectedVersion) {
+        lockInstance(instanceId);
         String reason = requireComment(comment, "请填写拒绝原因");
-        ApprovalPermissionService.PendingApprover context = permissionService.requirePendingApprover(instanceId);
+        ApprovalPermissionService.PendingApprover context = pendingCommand(instanceId, expectedVersion);
         Instant now = Instant.now();
         context.approver().reject(reason, now);
         approverRepository.save(context.approver());
@@ -380,9 +385,10 @@ public class ApprovalService {
 
     /** 退回（必须填写原因）：申请人修改后从第一个节点重新审批。 */
     @Transactional
-    public ApprovalDetailView returnForRevision(Long instanceId, String comment) {
+    public ApprovalDetailView returnForRevision(Long instanceId, String comment, Long expectedVersion) {
+        lockInstance(instanceId);
         String reason = requireComment(comment, "请填写退回原因");
-        ApprovalPermissionService.PendingApprover context = permissionService.requirePendingApprover(instanceId);
+        ApprovalPermissionService.PendingApprover context = pendingCommand(instanceId, expectedVersion);
         Instant now = Instant.now();
         context.approver().markReturned(reason, now);
         approverRepository.save(context.approver());
@@ -404,8 +410,10 @@ public class ApprovalService {
 
     /** 撤回（仅申请人，审批中）：CANCELLED 终态。 */
     @Transactional
-    public ApprovalDetailView withdraw(Long instanceId) {
+    public ApprovalDetailView withdraw(Long instanceId, Long expectedVersion) {
+        lockInstance(instanceId);
         ApprovalInstance instance = permissionService.requireApplicant(instanceId);
+        assertCommandVersion(instance, expectedVersion);
         if (!instance.isPending()) {
             throw ApiException.conflict("只有审批中的申请可以撤回");
         }
@@ -423,8 +431,10 @@ public class ApprovalService {
     /** 转交（仅系统管理员）：原审批人退出，目标成员接替（完整审计）。 */
     @Transactional
     public ApprovalDetailView transfer(Long instanceId, TransferApprovalRequest request) {
+        lockInstance(instanceId);
         SecurityUser actor = permissionService.requireAdminLike();
         ApprovalInstance instance = permissionService.requireViewable(instanceId);
+        assertCommandVersion(instance, request.expectedVersion());
         if (!instance.isPending() || instance.getCurrentNodeIndex() == null) {
             throw ApiException.conflict("只有审批中的申请可以转交");
         }
@@ -469,6 +479,24 @@ public class ApprovalService {
     }
 
     // --- 内部方法 ---------------------------------------------------------------
+
+    private void lockInstance(Long instanceId) {
+        permissionService.requireAuthenticated();
+        instanceRepository.findByIdForUpdate(instanceId)
+                .orElseThrow(() -> ApiException.notFound("审批不存在或无权访问"));
+    }
+
+    private void assertCommandVersion(ApprovalInstance instance, Long expectedVersion) {
+        if (expectedVersion == null || expectedVersion != instance.getVersion()) {
+            throw ApiException.conflict("审批视图已过期，请刷新后重试");
+        }
+    }
+
+    private ApprovalPermissionService.PendingApprover pendingCommand(Long instanceId, Long expectedVersion) {
+        // 先隐藏不可见实例，再判定旧视图；历史审批人跨节点的过期请求也稳定返回 409。
+        assertCommandVersion(permissionService.requireViewable(instanceId), expectedVersion);
+        return permissionService.requirePendingApprover(instanceId);
+    }
 
     /** 通知某节点的待审批人（收件人自动跳过触发者）。 */
     private void notifyNodeApprovers(Long instanceId, int nodeIndex, ApprovalInstance instance, Long actorId) {

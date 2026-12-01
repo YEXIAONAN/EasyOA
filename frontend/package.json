@@ -10,8 +10,9 @@
   "scripts": {
     "dev": "vite",
     "build": "vue-tsc --noEmit -p tsconfig.app.json && vite build",
-    "type-check": "vue-tsc --noEmit -p tsconfig.app.json",
-    "preview": "vite preview"
+    "type-check": "vue-tsc --noEmit -p tsconfig.app.json && vue-tsc --noEmit -p tsconfig.test.json",
+    "preview": "vite preview",
+    "test": "vitest run"
   },
   "dependencies": {
     "@element-plus/icons-vue": "^2.3.1",
@@ -26,9 +27,12 @@
     "@types/node": "^22.10.2",
     "@types/qrcode": "^1.5.5",
     "@vitejs/plugin-vue": "^5.2.1",
+    "@vue/test-utils": "^2.5.1",
     "@vue/tsconfig": "^0.7.0",
+    "jsdom": "^26.1.0",
     "typescript": "~5.7.2",
     "vite": "^6.0.5",
+    "vitest": "^3.2.7",
     "vue-tsc": "^2.2.0"
   },
   "license": "AGPL-3.0-only"

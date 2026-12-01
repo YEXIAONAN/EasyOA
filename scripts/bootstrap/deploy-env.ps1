@@ -24,11 +24,14 @@ function Ensure-EnvFile {
 
     $pgPassword = New-RandomBase64 24
     $sessionSecret = New-RandomBase64 48
+    $totpKey = New-RandomBase64 32
 
     $out = New-Object System.Collections.Generic.List[string]
     foreach ($line in Get-Content -LiteralPath $example) {
         if ($line -match '^POSTGRES_PASSWORD=') {
             $out.Add("POSTGRES_PASSWORD=$pgPassword")
+        } elseif ($line -match '^EASYOA_TOTP_ENCRYPTION_KEY=') {
+            $out.Add("EASYOA_TOTP_ENCRYPTION_KEY=$totpKey")
         } elseif ($line -match '^EASYOA_SESSION_SECRET=') {
             $out.Add("EASYOA_SESSION_SECRET=$sessionSecret")
         } elseif ($line -match '^EASYOA_DEV_SEED=') {
@@ -66,6 +69,7 @@ function Validate-EnvProd {
         Err '  Generate one with: openssl rand -base64 48'
         $failed = $true
     }
+    if (-not (Test-TotpConfig (Get-EnvValue $Root 'EASYOA_TOTP_ENCRYPTION_KEY') (Get-EnvValue $Root 'EASYOA_TOTP_KEY_VERSION') (Get-EnvValue $Root 'EASYOA_TOTP_PREVIOUS_KEY') (Get-EnvValue $Root 'EASYOA_TOTP_PREVIOUS_KEY_VERSION') (Get-EnvValue $Root 'EASYOA_TOTP_LEGACY_SESSION_SECRET') $secret (Get-EnvValue $Root 'EASYOA_TOTP_MIGRATE_ON_START'))) { $failed = $true }
     $profile = Get-EnvValue $Root 'EASYOA_PROFILE'
     if (-not [string]::IsNullOrEmpty($profile) -and $profile -ne 'prod') {
         Err "EASYOA_PROFILE='$profile' is not allowed for production startup (expect 'prod' or unset)."
@@ -149,4 +153,26 @@ function Ensure-TlsProd {
     } else {
         Die "No TLS certificate. Place easyoa.crt + easyoa.key in $certDir, or re-run with -SelfSignedTls for local testing only."
     }
+}
+
+function Test-TotpKey([string]$Value) {
+    try { return ($Value -cmatch '^[A-Za-z0-9+/]{43}=$' -and [Convert]::FromBase64String($Value).Length -eq 32) }
+    catch { return $false }
+}
+function Test-TotpConfig([string]$Active, [string]$Version, [string]$Previous, [string]$PreviousVersion, [string]$Legacy, [string]$Session, [string]$Migrate) {
+    if (-not $Version) { $Version = '1' }
+    if (-not $Migrate) { $Migrate = 'false' }
+    if (-not (Test-TotpKey $Active)) { Err 'EASYOA_TOTP_ENCRYPTION_KEY must be an independent Base64 32-byte key. Review docs/deployment.md.'; return $false }
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { $derived = [Convert]::ToBase64String($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($Session))) } finally { $sha.Dispose() }
+    if ($Active -ceq $Session -or $Active -ceq $derived) { Err 'TOTP encryption key must be independent of SESSION_SECRET.'; return $false }
+    if ($Version -cnotmatch '^[A-Za-z0-9_-]{1,32}$') { Err 'Invalid EASYOA_TOTP_KEY_VERSION.'; return $false }
+    if ($Previous -or $PreviousVersion) {
+        if (-not (Test-TotpKey $Previous) -or $PreviousVersion -cnotmatch '^[A-Za-z0-9_-]{1,32}$' -or $Version -ceq $PreviousVersion -or $Active -ceq $Previous) {
+            Err 'TOTP previous key/version must be a valid distinct pair.'; return $false
+        }
+    }
+    if ($Legacy -and (Test-WeakSecret $Legacy 32)) { Err 'Invalid EASYOA_TOTP_LEGACY_SESSION_SECRET.'; return $false }
+    if ($Migrate -cnotin @('true','false')) { Err 'EASYOA_TOTP_MIGRATE_ON_START must be true or false.'; return $false }
+    return $true
 }

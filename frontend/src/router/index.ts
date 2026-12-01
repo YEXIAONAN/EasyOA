@@ -13,6 +13,12 @@ import { useAuthStore } from '@/stores/auth'
  */
 const routes: RouteRecordRaw[] = [
   {
+    path: '/mfa-setup',
+    name: 'mfa-setup',
+    component: () => import('@/views/MfaSetupView.vue'),
+    meta: { title: '重新绑定动态口令' },
+  },
+  {
     path: '/about',
     name: 'about',
     component: () => import('@/views/AboutView.vue'),
@@ -155,6 +161,8 @@ router.beforeEach(async (to) => {
   if (!isPublic && !auth.isAuthenticated) {
     return { name: 'login', query: { redirect: to.fullPath } }
   }
+  if (auth.user?.mfaSetupRequired && to.name !== 'mfa-setup') return { name: 'mfa-setup' }
+  if (to.name === 'mfa-setup' && auth.isAuthenticated && !auth.user?.mfaSetupRequired) return { name: 'security' }
   // 已登录访问登录页
   if (to.name === 'login' && auth.isAuthenticated) {
     return { name: 'workspace' }

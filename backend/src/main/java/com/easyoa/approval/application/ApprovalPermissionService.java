@@ -80,8 +80,10 @@ public class ApprovalPermissionService {
                 .findFirst()
                 .orElseThrow(() -> ApiException.conflict("审批节点状态异常，请刷新后重试"));
         ApprovalNodeApprover approver = approverRepository.findByNodeIdAndUserId(node.getId(), actor.id())
-                .filter(item -> item.getStatus() == ApproverStatus.PENDING)
                 .orElseThrow(() -> ApiException.forbidden("当前节点不需要你审批"));
+        if (approver.getStatus() != ApproverStatus.PENDING) {
+            throw ApiException.conflict("该审批操作已处理或已转交，请刷新后重试");
+        }
         return new PendingApprover(instance, node, approver);
     }
 

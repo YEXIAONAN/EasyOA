@@ -49,7 +49,7 @@ Windows PowerShell：
 .\easyoactl.ps1 dev
 ```
 
-启动器检查依赖，缺少 `.env` 时从 [.env.example](../.env.example) 生成随机数据库密码与会话密钥；已有文件保留。按锁文件安装缺失的前端依赖，启动 PostgreSQL、本机后端和前端，并等待它们就绪。开发模式标为 Development Build，不要求正式发行签名。
+启动器检查依赖，缺少 `.env` 时从 [.env.example](../.env.example) 生成随机数据库密码、会话密钥与独立 TOTP 加密密钥；已有文件保留。按锁文件安装缺失的前端依赖，启动 PostgreSQL、本机后端和前端，并等待它们就绪。开发模式标为 Development Build，不要求正式发行签名。
 
 默认访问 <http://127.0.0.1:5173>。保持终端打开；Ctrl+C 停止本次启动的前后端，数据库、卷与 `storage/files` 附件保留。日志在 `logs/dev/session.*`，Windows 为 `session-*`。
 
@@ -57,7 +57,7 @@ Windows PowerShell：
 
 完整变量、默认值和适用范围集中在[部署指南](deployment.md)的环境变量表。
 
-- `easyoactl dev` 按字面读取根 `.env`，不把它作为 Shell 脚本执行。开发端口、数据库身份、会话密钥及种子开关支持同名进程环境变量覆盖。
+- `easyoactl dev` 按字面读取根 `.env`，不把它作为 Shell 脚本执行。开发端口、数据库身份、会话密钥、TOTP 密钥与迁移开关及种子开关支持同名进程环境变量覆盖。
 - 默认数据库 / API / Web 端口为 `5432` / `8080` / `5173`，可分别用 `POSTGRES_DEV_PORT` / `EASYOA_API_PORT` / `EASYOA_DEV_WEB_PORT` 修改。
 - 入口强制 `dev` profile、回环监听和项目内的 `storage/files` 附件路径，并为 Vite 设置本次 API 代理地址。
 - 已有数据库卷保留原身份与密码；修改 `.env` 不会自动修改数据库内的密码。
@@ -93,7 +93,7 @@ Windows 使用 `.\easyoactl.ps1 dev -DatabaseOnly`。该模式不需要本机 Ja
 
 ### Backend
 
-在当前终端安全设置与开发数据库一致的 `POSTGRES_DB`、`POSTGRES_USER`、`POSTGRES_PASSWORD`、`EASYOA_SESSION_SECRET`，以及：
+在当前终端安全设置与开发数据库一致的 `POSTGRES_DB`、`POSTGRES_USER`、`POSTGRES_PASSWORD`、`EASYOA_SESSION_SECRET`、`EASYOA_TOTP_ENCRYPTION_KEY`，以及：
 
 ```bash
 # 在仓库根目录；端口和库名按你的开发配置调整
@@ -195,9 +195,27 @@ EasyOA/
 | 工作台与通知 | 待办、审批、近期业务动态来自实际数据；动态不等于审计日志。通知只属于收件人，携带任务 / 审批 / 项目深链；截止扫描按收件人、类型、任务的未读记录去重。命令面板与顶部搜索共用 PostgreSQL 分组检索。 |
 | 数据中心 | 健康度按项目超期、任务逾期计算，任务趋势统计近六周，审批效率基于已完结实例。ROOT / ADMIN 看全局，成员只看参与项目及相关审批；前端使用原生 CSS 趋势图。 |
 
+### 本轮可靠性边界
+
+- “我的任务”的任务关系与当前项目可见性同时成立才返回；分页内容、count、工作台两项任务 KPI 使用同一范围。ROOT / ADMIN 保留全局查看规则，项目写权限仍需要项目角色。移除成员保留任务主副负责人、协作者和审计；任务 / 评论 / 项目通知在生成时检查收件人权限，历史通知的列表、分页总数和未读数也重新收敛。
+- 审批写命令统一按“审批实例行锁 → 节点 → 审批人”顺序执行，取得锁后重新授权和检查状态。ALL 部分通过不修改实例版本；节点推进 / 退回 / 撤回等更新实例。`approve / reject / return / withdraw / transfer` 请求必须携带详情中的 `commandVersion` 为 `expectedVersion`，过期或缺失返回 409；因此旧请求不能误批同一人负责的下一节点或重新提交后的申请。前端同步该契约，旧集成客户端需更新。审计、动作和站内通知与状态在同一事务提交。
+- `GET /api/projects/{projectId}/tasks/statistics` 先通过项目查看授权，再由一条 PostgreSQL 聚合查询返回全量统计。分母仅含 `parent_task_id IS NULL AND assignment_state=ACTIVE` 的顶层任务；子任务不重复计数，REJECTED 不计，PENDING_ASSIGNMENT 单列且不进入比例。按规范类型统计五类状态，`DONE + CLOSED` 为已结束，完成比例四舍五入；已逾期与阻塞只计未结束任务。项目手工进度不随该统计改写。
+
+### MFA 开发与恢复契约
+
+TOTP 密钥配置、v1 迁移和备份要求见[部署指南](deployment.md#totp-旧部署迁移与密钥轮换)。`TotpCipher` 新写 `v2:<keyVersion>:<payload>`，使用独立 32 字节 AES-GCM 密钥，格式 / keyVersion 加入 AAD。v1 只通过显式配置的旧会话密钥兼容读取，不自动使用当前会话密钥。启用 MFA 的 Secret 缺失、格式损坏、密钥版本缺失或 GCM 失败返回 `503 TOTP_SECRET_UNAVAILABLE`，不改变绑定状态，也不建立登录态。
+
+绑定确认响应包含 `enabled` 与十枚 `recoveryCodes`，明文只在此次响应展示。状态接口仅返回剩余数量；数据库保存 128 位随机码的 SHA-256、消费 / 作废时间。`POST /api/security/mfa/recovery-codes` 用当前密码与 TOTP 生成新码，旧码作废。登录恢复使用 `recoveryCode` 字段，仍需正确密码；消费在用户行锁下原子执行并撤销旧会话。恢复中的新登录仍需另一枚未用恢复码，不能仅凭密码抢占绑定。剩余旧码在重新绑定确认后作废；受限会话过期时可用另一枚码继续。
+
+ROOT 经高危通道重置后，目标账号（含强制 MFA 的管理员）可凭密码取得重新绑定会话。策略要求但从未绑定的管理员也使用该入口。会话固定十分钟，只允许读取自身绑定状态、生成 / 确认 / 取消绑定、读取自身登录状态与退出；普通业务、设备管理、高危通道均拒绝。绑定成功后该会话仍受限，必须重新用新 TOTP 登录。仅码恢复路径保留 `mfa_recovery_pending`，ROOT 重置清除此标记；两条恢复路径的信任依据不同。
+
+MFA 尝试使用独立事务写 `mfa_attempts`，按账号十分钟十次、IP 十分钟五十次限制，包含成功请求，达到上限返回 429；取消未确认绑定不消耗额度。失败验证及恢复生成 / 消费写安全事件，不记录 Secret、恢复码或密码。新增错误码为 `MFA_RECOVERY_INVALID / MFA_RECOVERY_REQUIRED / TOTP_SECRET_UNAVAILABLE`，普通会话范围拒绝为 `MFA_SETUP_REQUIRED`。开发 OpenAPI 由实际 Controller / DTO 生成，生产继续关闭。
+
 ## Flyway 与数据库
 
 迁移放在 [backend/src/main/resources/db/migration](../backend/src/main/resources/db/migration)，使用新的 `V<编号>__<说明>.sql`，当前编号在修改前核对。主分支、发行或可能执行过的迁移不编辑、重命名或删除；更正通过新增迁移，不用 `repair` 隐藏历史变更。
+
+`V9__mfa_recovery.sql` 为本轮新增迁移：扩展用户的重绑 / 恢复中标记、会话受限标记，新增恢复码哈希和 MFA 尝试表，不改 V1–V8。SQL 不读取部署密钥，也不自动重加密旧密文。
 
 结构改动需同时考虑实体映射、既有数据、索引、外键与并发。主部门、项目负责人等不变量尽量有数据库约束兜底。时间使用 UTC 语义与 `TIMESTAMPTZ`；适当使用 `jsonb`、递归查询和部分唯一索引。验证空库完整迁移与已有数据升级，数据库回退按具体恢复方案处理。
 
@@ -207,7 +225,7 @@ EasyOA/
 
 Repository 查询不是授权。保护列表、搜索、档案聚合与下载范围，覆盖跨项目 ID 替换、普通成员调用管理接口、归档项目、禁用账号及撤销会话。访问不可见项目或任务时复用既有 404 语义，不泄露资源是否存在。
 
-业务变更按需要写入 `AuditService`，包含操作者、动作、资源、必要的 before / after、原因、RequestId 与风险级别。普通路径不能编辑或删除审计；ROOT 保留期清理与其他高危操作复用 `SensitiveOperationService`，安全事件记录成功及关键验证失败。日志和审计不写密码、原始 Session、TOTP Secret 或密钥。完整安全边界与现有密钥分离差异见[安全说明](SECURITY.md)。
+业务变更按需要写入 `AuditService`，包含操作者、动作、资源、必要的 before / after、原因、RequestId 与风险级别。普通路径不能编辑或删除审计；ROOT 保留期清理与其他高危操作复用 `SensitiveOperationService`，安全事件记录成功及关键验证失败。日志和审计不写密码、原始 Session、TOTP Secret 或密钥。完整安全边界与密钥迁移与恢复要求见[安全说明](SECURITY.md)。
 
 API 使用 DTO + Bean Validation、统一响应和机器可读错误码；不要以 Java 异常名或原始异常消息作为前端契约。401 / 403 / 404 / 409 / 422 / 429 等响应需与现有语义一致，并保留 RequestId 便于排查。
 
@@ -227,12 +245,13 @@ API 使用 DTO + Bean Validation、统一响应和机器可读错误码；不要
 ```bash
 npm ci --no-audit --no-fund
 npm run type-check
+npm test
 npm run build
 # 可选：本地预览已有构建
 npm run preview
 ```
 
-当前前端没有 `test`、`lint` 或 `e2e` 脚本，界面行为需实际联调验证。在仓库根目录检查 Compose，使用示例配置而不覆盖本机 `.env`：
+前端使用与 Vite 6 / Vue 3 兼容的 Vitest 3、Vue Test Utils 和 jsdom。`npm test` 执行真实组件与路由回归，`type-check` 同时检查应用和测试的严格 TypeScript。组件测试模拟 API，不替代 PostgreSQL 集成测试及浏览器联调；当前未提供 Playwright 端到端测试套件。在仓库根目录检查 Compose，使用示例配置而不覆盖本机 `.env`：
 
 ```bash
 docker compose --env-file .env.example -f docker-compose.yml config -q
@@ -243,7 +262,7 @@ docker compose --env-file .env.example -f docker-compose.dev.yml config -q
 
 ### CI
 
-[CI Workflow](../.github/workflows/ci.yml) 在 push、PR 和被 Release 调用时执行后端测试 / 打包、前端安装 / 类型检查 / 构建、Compose / 代理检查，以及跨平台启动脚本回归与 PowerShell 解析。CI 的 package 在 test 成功后跳过重复测试，不表示本地交付可以跳过必要测试。
+[CI Workflow](../.github/workflows/ci.yml) 在 push、PR 和被 Release 调用时执行后端测试 / 打包、前端安装 / 类型检查 / 组件测试 / 构建、Compose / 代理检查，以及跨平台启动脚本回归与 PowerShell 解析。CI 的 package 在 test 成功后跳过重复测试，不表示本地交付可以跳过必要测试。
 
 [Release Workflow](../.github/workflows/release.yml) 由语义版本 Tag 触发，复用 CI 并要求签名配置；普通 PR 不发布正式包。发行进度见[发行验收记录](distribution-verification.md)，版本与发布流程见[部署指南](deployment.md)。
 

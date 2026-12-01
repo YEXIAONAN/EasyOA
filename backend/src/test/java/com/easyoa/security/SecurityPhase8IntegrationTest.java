@@ -340,8 +340,8 @@ class SecurityPhase8IntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
-    @DisplayName("安全策略：管理员强制 TOTP 策略生效后未绑定管理员无法登录")
-    void totpRequiredForAdminsBlocksLogin() throws Exception {
+    @DisplayName("安全策略：未绑定管理员只能进入受限绑定会话")
+    void totpRequiredForAdminsRestrictsLogin() throws Exception {
         initializeSystemWithRoot("root");
         MockHttpSession session = login("root", DEFAULT_PASSWORD);
         String secret = bindTotp(session);
@@ -360,8 +360,8 @@ class SecurityPhase8IntegrationTest extends AbstractIntegrationTest {
                         .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(json(Map.of("username", "admin2", "password", DEFAULT_PASSWORD))))
-                .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.code").value("MFA_SETUP_REQUIRED"));
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.mfaSetupRequired").value(true));
     }
 
     // --- MFA 重置 / 审计清理 / 导出 --------------------------------------------

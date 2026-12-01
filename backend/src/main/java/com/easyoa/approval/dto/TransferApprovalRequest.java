@@ -2,6 +2,7 @@ package com.easyoa.approval.dto;
 
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
+import io.swagger.v3.oas.annotations.media.Schema;
 
 /**
  * 审批转交（仅管理员；完整审计）。
@@ -17,5 +18,7 @@ public record TransferApprovalRequest(
         Long toUserId,
 
         @Size(max = 1000, message = "转交说明过长")
-        String comment) {
+        String comment,
+        @Schema(description = "详情中的 commandVersion；缺失或过期返回 409", requiredMode = Schema.RequiredMode.REQUIRED)
+        Long expectedVersion) {
 }

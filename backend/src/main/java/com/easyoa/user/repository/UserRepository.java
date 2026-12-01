@@ -1,5 +1,8 @@
 package com.easyoa.user.repository;
 
+import org.springframework.data.jpa.repository.Lock;
+import jakarta.persistence.LockModeType;
+
 import java.util.Collection;
 import java.util.Optional;
 
@@ -14,6 +17,10 @@ import com.easyoa.user.domain.User;
 import com.easyoa.user.domain.UserStatus;
 
 public interface UserRepository extends JpaRepository<User, Long> {
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select u from User u where u.id = :id")
+    Optional<User> findByIdForUpdate(@Param("id") Long id);
 
     Optional<User> findByUsernameIgnoreCase(String username);
 

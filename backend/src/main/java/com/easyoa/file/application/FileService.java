@@ -166,6 +166,7 @@ public class FileService {
             }
         } else {
             Task task = resolveTask(file);
+            projectPermissionService.assertNotArchived(task.getProject());
             if (!uploader) {
                 ProjectRole role = projectPermissionService.roleOf(task.getProject().getId(), actor.id());
                 if (!taskPermissionService.canManage(task, actor, role)) {

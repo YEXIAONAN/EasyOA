@@ -54,6 +54,9 @@ public class UserSession {
     @Column(name = "revoked_reason", length = 64)
     private String revokedReason;
 
+    @Column(name = "mfa_setup_only", nullable = false)
+    private boolean mfaSetupOnly;
+
     protected UserSession() {
         // JPA
     }
@@ -70,8 +73,11 @@ public class UserSession {
 
     public void touch(Instant at, Instant expiresAt) {
         this.lastSeenAt = at;
-        this.expiresAt = expiresAt;
+        if (!mfaSetupOnly) this.expiresAt = expiresAt;
     }
+
+    public void restrictToMfaSetup() { this.mfaSetupOnly = true; }
+    public boolean isMfaSetupOnly() { return mfaSetupOnly; }
 
     public void revoke(String reason) {
         if (this.revokedAt == null) {

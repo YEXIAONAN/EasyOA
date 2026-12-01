@@ -192,6 +192,33 @@ class FileIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(status().isOk());
     }
 
+    @Test
+    @DisplayName("归档项目只读：附件上传 / 删除被拒绝，已有附件仍可下载")
+    void archivedProjectBlocksFileWrites() throws Exception {
+        Fixture f = setup();
+        Long fileId = uploadTextFile(f.memberSession(), f.taskId(), "归档前附件.txt", "v1");
+
+        mockMvc.perform(post("/api/projects/{id}/archive", f.projectId())
+                        .session(f.rootSession()).with(csrf()))
+                .andExpect(status().isOk());
+
+        // 读取仍可用
+        mockMvc.perform(get("/api/files/{id}", fileId).session(f.memberSession()))
+                .andExpect(status().isOk());
+
+        // 上传者本人与任务负责人都不能删除
+        mockMvc.perform(delete("/api/files/{id}", fileId).session(f.memberSession()).with(csrf()))
+                .andExpect(status().isConflict());
+        mockMvc.perform(delete("/api/files/{id}", fileId).session(f.rootSession()).with(csrf()))
+                .andExpect(status().isConflict());
+
+        // 新上传同样被拒绝
+        mockMvc.perform(multipart("/api/tasks/{id}/files", f.taskId())
+                        .file(new MockMultipartFile("file", "归档后.txt", "text/plain", "x".getBytes()))
+                        .session(f.memberSession()).with(csrf()))
+                .andExpect(status().isConflict());
+    }
+
     // --- 辅助 -----------------------------------------------------------------
 
     private Long uploadTextFile(MockHttpSession session, Long taskId, String name, String content) throws Exception {

@@ -109,6 +109,9 @@ jobs:
       - name: Type check (TypeScript strict)
         run: npm run type-check
 
+      - name: Frontend regression tests
+        run: npm test
+
       - name: Build
         run: npm run build
 

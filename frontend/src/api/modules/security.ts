@@ -2,6 +2,7 @@ import { apiRequest, type PageResult } from '@/api/client'
 import type {
   AuditLogItem,
   MfaEnrollment,
+  MfaConfirmation,
   MfaStatus,
   SecurityEventItem,
   SecurityPolicy,
@@ -28,7 +29,7 @@ export const securityApi = {
     return apiRequest({ url: '/security/mfa/enrollment', method: 'post' })
   },
 
-  confirmEnrollment(code: string): Promise<MfaStatus> {
+  confirmEnrollment(code: string): Promise<MfaConfirmation> {
     return apiRequest({ url: '/security/mfa/enrollment/confirm', method: 'post', data: { code } })
   },
 
@@ -38,6 +39,10 @@ export const securityApi = {
 
   disableMfa(payload: { currentPassword: string; code: string }): Promise<MfaStatus> {
     return apiRequest({ url: '/security/mfa/disable', method: 'post', data: payload })
+  },
+
+  regenerateRecoveryCodes(payload: { currentPassword: string; code: string }): Promise<string[]> {
+    return apiRequest({ url: '/security/mfa/recovery-codes', method: 'post', data: payload })
   },
 
   // --- 安全策略 ---

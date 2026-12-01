@@ -10,5 +10,6 @@ public record MfaStatusView(
         /** 系统策略是否要求管理员必须绑定动态口令。 */
         boolean requiredForAdmins,
         /** 当前账号是否被系统策略要求绑定（ROOT / ADMIN 且策略开启）。 */
-        boolean required) {
+        boolean required,
+        long recoveryCodesRemaining) {
 }

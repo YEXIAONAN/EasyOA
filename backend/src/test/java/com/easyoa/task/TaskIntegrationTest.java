@@ -17,6 +17,7 @@ import com.easyoa.audit.dto.AuditLogQuery;
 import com.fasterxml.jackson.databind.JsonNode;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -419,6 +420,81 @@ class TaskIntegrationTest extends AbstractIntegrationTest {
                         .session(f.rootSession()).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(json(Map.of("title", "归档后创建", "primaryAssigneeId", f.memberId()))))
+                .andExpect(status().isConflict());
+    }
+
+    @Test
+    @DisplayName("归档项目只读：任务编辑 / 流转 / 进度 / 负责人 / 协作者 / 子任务 / 依赖 / 派发审核一律 409，读取保持可用")
+    void archivedProjectBlocksTaskWrites() throws Exception {
+        Fixture f = setup();
+        Long taskId = createTask(f.rootSession(), f.projectId(), "归档前任务", f.memberId(), Map.of());
+        Long targetId = createTask(f.rootSession(), f.projectId(), "依赖目标", f.memberId(), Map.of());
+        Long pendingId = createTask(f.memberSession(), f.projectId(), "待派发任务", f.kevinId(), Map.of());
+        Long activeStatus = statusId(f.rootSession(), f.projectId(), "ACTIVE");
+
+        // 归档前建立一条依赖，供归档后删除用例
+        mockMvc.perform(post("/api/tasks/{id}/dependencies", taskId)
+                        .session(f.rootSession()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("dependsOnTaskId", targetId))))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post("/api/projects/{id}/archive", f.projectId())
+                        .session(f.rootSession()).with(csrf()))
+                .andExpect(status().isOk());
+
+        // 读取仍可用，但权限标记必须收敛为不可写
+        mockMvc.perform(get("/api/tasks/{id}", taskId).session(f.memberSession()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.permissions.canManage").value(false))
+                .andExpect(jsonPath("$.data.permissions.canFullControl").value(false))
+                .andExpect(jsonPath("$.data.permissions.canReviewAssignment").value(false));
+        mockMvc.perform(get("/api/projects/{id}/tasks/board", f.projectId()).session(f.memberSession()))
+                .andExpect(status().isOk());
+
+        // 基础信息 / 状态 / 进度
+        mockMvc.perform(put("/api/tasks/{id}", taskId)
+                        .session(f.rootSession()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("title", "归档后改名"))))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("CONFLICT"));
+        changeStatus(f.memberSession(), taskId, activeStatus, null, 409);
+        changeProgress(f.memberSession(), taskId, 50, 409);
+
+        // 负责人 / 协作者 / 子任务 / 依赖
+        mockMvc.perform(put("/api/tasks/{id}/assignees", taskId)
+                        .session(f.rootSession()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("primaryAssigneeId", f.memberId()))))
+                .andExpect(status().isConflict());
+        mockMvc.perform(put("/api/tasks/{id}/collaborators", taskId)
+                        .session(f.rootSession()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("userIds", List.of()))))
+                .andExpect(status().isConflict());
+        mockMvc.perform(post("/api/tasks/{id}/subtasks", taskId)
+                        .session(f.rootSession()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("title", "归档后子任务"))))
+                .andExpect(status().isConflict());
+        mockMvc.perform(post("/api/tasks/{id}/dependencies", taskId)
+                        .session(f.rootSession()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("dependsOnTaskId", targetId))))
+                .andExpect(status().isConflict());
+        mockMvc.perform(delete("/api/tasks/{id}/dependencies/{dependsOnTaskId}", taskId, targetId)
+                        .session(f.rootSession()).with(csrf()))
+                .andExpect(status().isConflict());
+
+        // 派发审核
+        mockMvc.perform(post("/api/tasks/{id}/assignment/approve", pendingId)
+                        .session(f.rootSession()).with(csrf()))
+                .andExpect(status().isConflict());
+        mockMvc.perform(post("/api/tasks/{id}/assignment/reject", pendingId)
+                        .session(f.rootSession()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
                 .andExpect(status().isConflict());
     }
 

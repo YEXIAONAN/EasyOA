@@ -142,7 +142,7 @@ class WorkbenchIntegrationTest extends AbstractIntegrationTest {
         mockMvc.perform(post("/api/approvals/{id}/approve", instanceId)
                         .session(adminSession).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(json(Map.of("comment", "同意"))))
+                        .content(json(Map.of("comment", "同意", "expectedVersion", jdbcTemplate.queryForObject("select version from approval_instances where id=?", Long.class, instanceId)))))
                 .andExpect(status().isOk());
         mockMvc.perform(get("/api/notifications").session(f.memberSession()).param("unreadOnly", "true"))
                 .andExpect(status().isOk())

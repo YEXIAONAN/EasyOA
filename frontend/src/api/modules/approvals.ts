@@ -37,27 +37,27 @@ export const approvalApi = {
     return apiRequest({ url: `/approvals/${id}/submit`, method: 'post' })
   },
 
-  approve(id: number, comment?: string): Promise<ApprovalDetail> {
-    return apiRequest({ url: `/approvals/${id}/approve`, method: 'post', data: { comment } })
+  approve(id: number, expectedVersion: number, comment?: string): Promise<ApprovalDetail> {
+    return apiRequest({ url: `/approvals/${id}/approve`, method: 'post', data: { comment, expectedVersion } })
   },
 
-  reject(id: number, comment: string): Promise<ApprovalDetail> {
-    return apiRequest({ url: `/approvals/${id}/reject`, method: 'post', data: { comment } })
+  reject(id: number, comment: string, expectedVersion: number): Promise<ApprovalDetail> {
+    return apiRequest({ url: `/approvals/${id}/reject`, method: 'post', data: { comment, expectedVersion } })
   },
 
-  returnForReview(id: number, comment: string): Promise<ApprovalDetail> {
-    return apiRequest({ url: `/approvals/${id}/return`, method: 'post', data: { comment } })
+  returnForReview(id: number, comment: string, expectedVersion: number): Promise<ApprovalDetail> {
+    return apiRequest({ url: `/approvals/${id}/return`, method: 'post', data: { comment, expectedVersion } })
   },
 
-  withdraw(id: number): Promise<ApprovalDetail> {
-    return apiRequest({ url: `/approvals/${id}/withdraw`, method: 'post' })
+  withdraw(id: number, expectedVersion: number): Promise<ApprovalDetail> {
+    return apiRequest({ url: `/approvals/${id}/withdraw`, method: 'post', data: { expectedVersion } })
   },
 
-  transfer(id: number, fromUserId: number, toUserId: number, comment?: string): Promise<ApprovalDetail> {
+  transfer(id: number, fromUserId: number, toUserId: number, expectedVersion: number, comment?: string): Promise<ApprovalDetail> {
     return apiRequest({
       url: `/approvals/${id}/transfer`,
       method: 'post',
-      data: { fromUserId, toUserId, comment },
+      data: { fromUserId, toUserId, comment, expectedVersion },
     })
   },
 

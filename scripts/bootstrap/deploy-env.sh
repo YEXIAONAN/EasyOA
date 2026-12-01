@@ -23,16 +23,18 @@ ensure_env_file() {
   fi
   [ -f "$example" ] || DIE ".env not found and .env.example is missing under $root."
 
-  local pg_password session_secret
+  local pg_password session_secret totp_key
   pg_password="$(rand_b64 24)"
   session_secret="$(rand_b64 48)"
-  [ -n "$pg_password" ] && [ -n "$session_secret" ] || DIE "Failed to generate random secrets."
+  totp_key="$(rand_b64 32)"
+  [ -n "$pg_password" ] && [ -n "$session_secret" ] && [ -n "$totp_key" ] || DIE "Failed to generate random secrets."
 
   # 纯 bash 逐行替换占位符（避免 sed -i 在 BSD/GNU 间的差异），其余内容原样保留
   local line
   while IFS= read -r line || [ -n "$line" ]; do
     case "$line" in
       POSTGRES_PASSWORD=*)        printf 'POSTGRES_PASSWORD=%s\n' "$pg_password" ;;
+      EASYOA_TOTP_ENCRYPTION_KEY=*) printf 'EASYOA_TOTP_ENCRYPTION_KEY=%s\n' "$totp_key" ;;
       EASYOA_SESSION_SECRET=*)    printf 'EASYOA_SESSION_SECRET=%s\n' "$session_secret" ;;
       EASYOA_DEV_SEED=*)          if [ "$mode" = dev ]; then printf 'EASYOA_DEV_SEED=true\n'; else printf 'EASYOA_DEV_SEED=false\n'; fi ;;
       *)                          printf '%s\n' "$line" ;;
@@ -71,6 +73,14 @@ validate_env_prod() {
     ERROR "  Generate one with: openssl rand -base64 48"
     failed=1
   fi
+
+  validate_totp_values "$(env_get "$root" EASYOA_TOTP_ENCRYPTION_KEY || true)" \
+    "$(env_get "$root" EASYOA_TOTP_KEY_VERSION || true)" \
+    "$(env_get "$root" EASYOA_TOTP_PREVIOUS_KEY || true)" \
+    "$(env_get "$root" EASYOA_TOTP_PREVIOUS_KEY_VERSION || true)" \
+    "$(env_get "$root" EASYOA_TOTP_LEGACY_SESSION_SECRET || true)" \
+    "$(env_get "$root" EASYOA_SESSION_SECRET || true)" \
+    "$(env_get "$root" EASYOA_TOTP_MIGRATE_ON_START || true)" || failed=1
 
   v="$(env_get "$root" EASYOA_PROFILE || true)"
   if [ -n "$v" ] && [ "$v" != "prod" ]; then
@@ -150,4 +160,28 @@ ensure_tls_prod() {
       DIE "No TLS certificate. Place easyoa.crt + easyoa.key in $cert_dir, or re-run with --self-signed-tls for local testing only."
       ;;
   esac
+}
+
+# 明确校验独立密钥，错误只打印配置名；不回写已有 .env。
+valid_totp_key() {
+  [[ "$1" =~ ^[A-Za-z0-9+/]{43}=$ ]] &&
+    [ "$(printf '%s' "$1" | openssl base64 -d -A 2>/dev/null | wc -c | tr -d ' ')" = 32 ]
+}
+validate_totp_values() {
+  local active="$1" version="${2:-1}" previous="$3" previous_version="$4" legacy="$5" session="$6" migrate="${7:-false}"
+  if ! valid_totp_key "$active"; then
+    ERROR "EASYOA_TOTP_ENCRYPTION_KEY must be an independent Base64 32-byte key; review docs/deployment.md for existing deployments."
+    return 1
+  fi
+  if [ "$active" = "$session" ] || [ "$active" = "$(printf '%s' "$session" | openssl dgst -sha256 -binary | openssl base64 -A)" ]; then
+    ERROR "TOTP encryption key must be independent of SESSION_SECRET."; return 1
+  fi
+  if ! [[ "$version" =~ ^[A-Za-z0-9_-]{1,32}$ ]]; then ERROR "Invalid EASYOA_TOTP_KEY_VERSION."; return 1; fi
+  if [ -n "$previous" ] || [ -n "$previous_version" ]; then
+    if ! valid_totp_key "$previous" || ! [[ "$previous_version" =~ ^[A-Za-z0-9_-]{1,32}$ ]] || [ "$version" = "$previous_version" ] || [ "$active" = "$previous" ]; then
+      ERROR "TOTP previous key/version must be a valid distinct pair."; return 1
+    fi
+  fi
+  if [ -n "$legacy" ] && is_weak_secret "$legacy" 32; then ERROR "Invalid EASYOA_TOTP_LEGACY_SESSION_SECRET."; return 1; fi
+  case "$migrate" in true|false) ;; *) ERROR "EASYOA_TOTP_MIGRATE_ON_START must be true or false."; return 1 ;; esac
 }

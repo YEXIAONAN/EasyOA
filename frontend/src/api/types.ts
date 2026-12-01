@@ -13,6 +13,7 @@ export interface CurrentUser {
   email?: string
   totpEnabled: boolean
   setupRequired: boolean
+  mfaSetupRequired: boolean
   lastLoginAt?: string
 }
 
@@ -48,6 +49,7 @@ export interface LoginPayload {
   password: string
   /** 账号已绑定动态口令时必填（首次请求可省略，后端返回 TOTP_REQUIRED 后补填） */
   totpCode?: string
+  recoveryCode?: string
 }
 
 export interface ChangePasswordPayload {
@@ -629,6 +631,7 @@ export interface ApprovalPermissions {
 
 export interface ApprovalDetail {
   id: number
+  commandVersion: number
   title: string
   templateName: string
   templateVersionNo: number
@@ -710,9 +713,24 @@ export interface ActivityItem {
 // ---------------------------------------------------------------------------
 
 /** 动态口令状态（接口永不返回已绑定的 Secret，只在绑定阶段返回一次） */
+export interface ProjectTaskStatistics {
+  total: number
+  byType: Record<TaskStatusType, number>
+  overdue: number
+  blocked: number
+  pendingAssignment: number
+  completedRatio: number
+}
+
+export interface MfaConfirmation {
+  enabled: boolean
+  recoveryCodes: string[]
+}
+
 export interface MfaStatus {
   enabled: boolean
   pendingEnrollment: boolean
+  recoveryCodesRemaining: number
   requiredForAdmins: boolean
   required: boolean
 }

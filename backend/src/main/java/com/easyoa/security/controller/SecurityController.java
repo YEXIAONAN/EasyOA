@@ -1,5 +1,7 @@
 package com.easyoa.security.controller;
 
+import com.easyoa.security.dto.MfaConfirmationView;
+
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -64,7 +66,7 @@ public class SecurityController {
     }
 
     @PostMapping("/mfa/enrollment/confirm")
-    public ApiResponse<MfaStatusView> confirmEnrollment(@AuthenticationPrincipal SecurityUser principal,
+    public ApiResponse<MfaConfirmationView> confirmEnrollment(@AuthenticationPrincipal SecurityUser principal,
             @Valid @RequestBody ConfirmMfaRequest request) {
         return ApiResponse.ok(mfaService.confirmEnrollment(principal.id(), request.code()));
     }
@@ -79,6 +81,12 @@ public class SecurityController {
     public ApiResponse<MfaStatusView> disableMfa(@AuthenticationPrincipal SecurityUser principal,
             @Valid @RequestBody DisableMfaRequest request) {
         return ApiResponse.ok(mfaService.disable(principal.id(), request.currentPassword(), request.code()));
+    }
+
+    @PostMapping("/mfa/recovery-codes")
+    public ApiResponse<java.util.List<String>> regenerateRecoveryCodes(@AuthenticationPrincipal SecurityUser principal,
+            @Valid @RequestBody DisableMfaRequest request) {
+        return ApiResponse.ok(mfaService.regenerateRecoveryCodes(principal.id(), request.currentPassword(), request.code()));
     }
 
     // --- 安全策略（只读） ---

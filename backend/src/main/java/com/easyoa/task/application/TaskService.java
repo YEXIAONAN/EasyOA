@@ -153,7 +153,7 @@ public class TaskService {
         Page<Task> page = taskRepository.searchProjectTasks(projectId, AssignmentState.REJECTED, query.statusId(),
                 query.priority(), query.keyword(), pageable);
         if (page.isEmpty()) {
-            return PageResponse.of(List.of(), query.page(), query.size(), 0);
+            return PageResponse.of(List.of(), query.page(), query.size(), page.getTotalElements());
         }
         Instant now = Instant.now();
         Map<Long, List<TaskDependency>> dependencies = dependencyMap(projectId);
@@ -178,10 +178,10 @@ public class TaskService {
         boolean dueSoon = query.filter() == MyTaskQuery.MyTaskFilter.DUE_SOON;
         Instant dueBefore = Instant.now().plus(DUE_SOON_DAYS, ChronoUnit.DAYS);
 
-        Page<Task> page = taskRepository.searchMyTasks(userId, AssignmentState.ACTIVE, openOnly, doneOnly,
+        Page<Task> page = taskRepository.searchMyTasks(userId, actor.systemRole().isAdminLike(), AssignmentState.ACTIVE, openOnly, doneOnly,
                 FINISHED_TYPES, dueSoon, dueBefore, query.keyword(), pageable);
         if (page.isEmpty()) {
-            return PageResponse.of(List.of(), query.page(), query.size(), 0);
+            return PageResponse.of(List.of(), query.page(), query.size(), page.getTotalElements());
         }
 
         // 卡片权限取决于用户在各项目中的角色：按项目缓存，避免逐条查询
@@ -233,14 +233,20 @@ public class TaskService {
     /** 工作台 KPI：未结束任务数。 */
     @Transactional(readOnly = true)
     public long countMyOpenTasks(Long userId) {
-        return taskRepository.countMyOpenTasks(userId, AssignmentState.ACTIVE, FINISHED_TYPES);
+        return taskRepository.countMyOpenTasks(userId, myTaskScopeAll(userId), AssignmentState.ACTIVE, FINISHED_TYPES);
     }
 
     /** 工作台 KPI：即将到期（含已逾期）任务数。 */
     @Transactional(readOnly = true)
     public long countMyDueSoonTasks(Long userId) {
-        return taskRepository.countMyDueSoonTasks(userId, AssignmentState.ACTIVE, FINISHED_TYPES,
+        return taskRepository.countMyDueSoonTasks(userId, myTaskScopeAll(userId), AssignmentState.ACTIVE, FINISHED_TYPES,
                 Instant.now().plus(DUE_SOON_DAYS, ChronoUnit.DAYS));
+    }
+
+    private boolean myTaskScopeAll(Long userId) {
+        SecurityUser actor = permissionService.requireAuthenticated();
+        if (!actor.id().equals(userId)) throw ApiException.forbidden("只能查看自己的任务");
+        return actor.systemRole().isAdminLike();
     }
 
     // --- 详情 -------------------------------------------------------------------
@@ -530,6 +536,7 @@ public class TaskService {
     public TaskDetailResponse approveAssignment(Long taskId) {
         SecurityUser actor = permissionService.requireAuthenticated();
         Task task = permissionService.requireViewable(taskId);
+        projectPermissionService.assertNotArchived(task.getProject());
         permissionService.requireProjectManagement(task.getProject().getId());
         if (!task.isPendingAssignment()) {
             throw ApiException.conflict("该任务不在待派发审核状态");
@@ -551,6 +558,7 @@ public class TaskService {
     @Transactional
     public TaskDetailResponse rejectAssignment(Long taskId, String reason) {
         Task task = permissionService.requireViewable(taskId);
+        projectPermissionService.assertNotArchived(task.getProject());
         permissionService.requireProjectManagement(task.getProject().getId());
         if (!task.isPendingAssignment()) {
             throw ApiException.conflict("该任务不在待派发审核状态");
@@ -574,9 +582,10 @@ public class TaskService {
             SecurityUser actor, ProjectRole projectRole) {
         List<TaskDependency> deps = dependencies.getOrDefault(task.getId(), List.of());
         int blockerCount = unfinished(deps).size();
+        boolean readOnly = task.getProject().getStatus().isReadOnly();
         return TaskCardResponse.from(task, now, blockerCount > 0, blockerCount,
-                permissionService.canManage(task, actor, projectRole),
-                permissionService.canFullControl(task, actor, projectRole));
+                !readOnly && permissionService.canManage(task, actor, projectRole),
+                !readOnly && permissionService.canFullControl(task, actor, projectRole));
     }
 
     private TaskDetailResponse buildDetail(Task task) {
@@ -594,10 +603,11 @@ public class TaskService {
                         .map(subtask -> toCard(subtask, Instant.now(), Map.of(), actor, myRole))
                         .toList();
 
+        boolean readOnly = task.getProject().getStatus().isReadOnly();
         boolean active = task.isActiveAssignment();
-        boolean canManage = active && permissionService.canManage(task, actor, myRole);
-        boolean canFullControl = active && permissionService.canFullControl(task, actor, myRole);
-        boolean canReview = task.isPendingAssignment() && myRole != null && myRole.isManagement();
+        boolean canManage = !readOnly && active && permissionService.canManage(task, actor, myRole);
+        boolean canFullControl = !readOnly && active && permissionService.canFullControl(task, actor, myRole);
+        boolean canReview = !readOnly && task.isPendingAssignment() && myRole != null && myRole.isManagement();
         boolean canEditProgress = canManage
                 && (task.getProgressMode() == ProgressMode.MANUAL || subtasks.isEmpty());
         boolean canViewCommentHistory = actor.systemRole().isAdminLike()

@@ -1,5 +1,7 @@
 package com.easyoa.auth.controller;
 
+import com.easyoa.security.application.MfaService;
+
 import java.util.List;
 
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -42,13 +44,15 @@ public class AuthController {
     private final SessionService sessionService;
     private final UserService userService;
     private final AuditService auditService;
+    private final MfaService mfaService;
 
     public AuthController(AuthService authService, SessionService sessionService, UserService userService,
-            AuditService auditService) {
+            AuditService auditService, MfaService mfaService) {
         this.authService = authService;
         this.sessionService = sessionService;
         this.userService = userService;
         this.auditService = auditService;
+        this.mfaService = mfaService;
     }
 
     @PostMapping("/login")
@@ -64,8 +68,11 @@ public class AuthController {
     }
 
     @GetMapping("/me")
-    public ApiResponse<CurrentUserResponse> me(@AuthenticationPrincipal SecurityUser principal) {
-        return ApiResponse.ok(CurrentUserResponse.from(userService.getProfile(principal.id())));
+    public ApiResponse<CurrentUserResponse> me(@AuthenticationPrincipal SecurityUser principal,
+            HttpServletRequest request) {
+        return ApiResponse.ok(CurrentUserResponse.from(userService.getProfile(principal.id()),
+                sessionService.isMfaSetupOnly(request.getSession(false).getId())
+                    || mfaService.requiresSetup(principal.id())));
     }
 
     @PostMapping("/password")

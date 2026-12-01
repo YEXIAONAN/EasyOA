@@ -85,24 +85,26 @@ public class ApprovalController {
     @PostMapping("/{id}/approve")
     public ApiResponse<ApprovalDetailView> approve(@PathVariable Long id,
             @Valid @RequestBody(required = false) ReviewApprovalRequest request) {
-        return ApiResponse.ok(approvalService.approve(id, request == null ? null : request.comment()));
+        return ApiResponse.ok(approvalService.approve(id, request == null ? null : request.comment(),
+                request == null ? null : request.expectedVersion()));
     }
 
     @PostMapping("/{id}/reject")
     public ApiResponse<ApprovalDetailView> reject(@PathVariable Long id,
             @Valid @RequestBody ReviewApprovalRequest request) {
-        return ApiResponse.ok(approvalService.reject(id, request.comment()));
+        return ApiResponse.ok(approvalService.reject(id, request.comment(), request.expectedVersion()));
     }
 
     @PostMapping("/{id}/return")
     public ApiResponse<ApprovalDetailView> returnForRevision(@PathVariable Long id,
             @Valid @RequestBody ReviewApprovalRequest request) {
-        return ApiResponse.ok(approvalService.returnForRevision(id, request.comment()));
+        return ApiResponse.ok(approvalService.returnForRevision(id, request.comment(), request.expectedVersion()));
     }
 
     @PostMapping("/{id}/withdraw")
-    public ApiResponse<ApprovalDetailView> withdraw(@PathVariable Long id) {
-        return ApiResponse.ok(approvalService.withdraw(id));
+    public ApiResponse<ApprovalDetailView> withdraw(@PathVariable Long id,
+            @Valid @RequestBody(required = false) ReviewApprovalRequest request) {
+        return ApiResponse.ok(approvalService.withdraw(id, request == null ? null : request.expectedVersion()));
     }
 
     /** 转交（仅系统管理员）。 */

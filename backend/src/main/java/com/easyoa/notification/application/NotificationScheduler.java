@@ -14,11 +14,9 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.easyoa.notification.domain.NotificationType;
-import com.easyoa.notification.repository.NotificationRepository;
 import com.easyoa.task.domain.Task;
 import com.easyoa.task.domain.TaskStatusType;
 import com.easyoa.task.repository.TaskRepository;
-import com.easyoa.user.domain.User;
 
 /**
  * 任务期限扫描：生成「即将截止」与「已逾期」通知。
@@ -40,13 +38,10 @@ public class NotificationScheduler {
     private static final int DUE_SOON_HOURS = 24;
 
     private final TaskRepository taskRepository;
-    private final NotificationRepository notificationRepository;
     private final NotificationService notificationService;
 
-    public NotificationScheduler(TaskRepository taskRepository, NotificationRepository notificationRepository,
-            NotificationService notificationService) {
+    public NotificationScheduler(TaskRepository taskRepository, NotificationService notificationService) {
         this.taskRepository = taskRepository;
-        this.notificationRepository = notificationRepository;
         this.notificationService = notificationService;
     }
 
@@ -68,28 +63,20 @@ public class NotificationScheduler {
     }
 
     private int notifyDeadline(List<Task> tasks, NotificationType type, String titlePrefix) {
-        int sent = 0;
+        List<NotificationService.TaskDeadlineCandidate> candidates = new ArrayList<>();
         for (Task task : tasks) {
-            List<User> recipients = new ArrayList<>();
-            recipients.add(task.getPrimaryAssignee());
-            if (task.getDeputyAssignee() != null) {
-                recipients.add(task.getDeputyAssignee());
-            }
             String link = "/projects/" + task.getProject().getId() + "/board?task=" + task.getId();
             String body = "计划截止：" + task.getPlannedEndAt();
-            for (User recipient : recipients) {
-                if (recipient == null) {
-                    continue;
-                }
-                if (notificationRepository.existsByRecipientIdAndTypeAndResourceTypeAndResourceIdAndReadAtIsNull(
-                        recipient.getId(), type, "TASK", task.getId())) {
-                    continue;
-                }
-                notificationService.notify(recipient.getId(), type, titlePrefix + "「" + task.getTitle() + "」",
-                        body, link, "TASK", task.getId(), null);
-                sent++;
+            String title = titlePrefix + "「" + task.getTitle() + "」";
+            if (task.getPrimaryAssignee() != null) {
+                candidates.add(new NotificationService.TaskDeadlineCandidate(
+                        task.getPrimaryAssignee(), task, title, body, link));
+            }
+            if (task.getDeputyAssignee() != null) {
+                candidates.add(new NotificationService.TaskDeadlineCandidate(
+                        task.getDeputyAssignee(), task, title, body, link));
             }
         }
-        return sent;
+        return notificationService.notifyTaskDeadlineBatch(type, candidates);
     }
 }

@@ -58,6 +58,7 @@ public class TaskPermissionService {
     public Task requireManage(Long taskId) {
         SecurityUser actor = requireAuthenticated();
         Task task = requireViewable(taskId);
+        projectPermissionService.assertNotArchived(task.getProject());
         assertActiveAssignment(task);
         ProjectRole role = projectPermissionService.roleOf(task.getProject().getId(), actor.id());
         if (!canManage(task, actor, role)) {
@@ -71,6 +72,7 @@ public class TaskPermissionService {
     public Task requireFullControl(Long taskId) {
         SecurityUser actor = requireAuthenticated();
         Task task = requireViewable(taskId);
+        projectPermissionService.assertNotArchived(task.getProject());
         assertActiveAssignment(task);
         ProjectRole role = projectPermissionService.roleOf(task.getProject().getId(), actor.id());
         if (!canFullControl(task, actor, role)) {

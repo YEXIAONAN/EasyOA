@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """CLI safety tests: isolated fixtures, real signatures, no developer data."""
 import hashlib
+import base64
 import json
 import os
 from pathlib import Path
@@ -53,6 +54,7 @@ with open(os.environ['TEST_EVENTS'],'a') as f:f.write(json.dumps(a)+'\\n')
 if '--project-directory' in a and os.environ.get('TEST_PIN_ENV'):
  assert os.environ.get('POSTGRES_PASSWORD')=='synthetic-database-password-2026'
  assert os.environ.get('EASYOA_PROFILE')=='prod'
+ assert os.environ.get('EASYOA_TOTP_ENCRYPTION_KEY')=='aW50ZWdyYXRpb24tdG90cC1rZXktMzItYnl0ZXMtb2s='
 if 'info' in a and os.environ.get('TEST_DAEMON_FAIL'):sys.exit(1)
 if 'config' in a and os.environ.get('TEST_COMPOSE_FAIL'):sys.exit(1)
 if 'version' in a:print('Docker Compose version v2.22.0')
@@ -95,7 +97,7 @@ if any('/api/system/about' in a for a in sys.argv):
         directory=self.root/'infra/nginx/certs';directory.mkdir(parents=True,exist_ok=True)
         for name in ['easyoa.crt','easyoa.key']:(directory/name).write_text('synthetic TLS fixture\n',encoding='utf-8',newline='\n')
     def valid_env(self):
-        value=(self.root/'.env.example').read_text(encoding='utf-8').replace('CHANGE_ME_STRONG_DB_PASSWORD','synthetic-database-password-2026').replace('CHANGE_ME_AT_LEAST_32_CHARS_RANDOM_SECRET','synthetic-session-secret-for-local-tests-only-2026')
+        value=(self.root/'.env.example').read_text(encoding='utf-8').replace('CHANGE_ME_STRONG_DB_PASSWORD','synthetic-database-password-2026').replace('CHANGE_ME_AT_LEAST_32_CHARS_RANDOM_SECRET','synthetic-session-secret-for-local-tests-only-2026').replace('CHANGE_ME_BASE64_32_BYTE_TOTP_KEY','aW50ZWdyYXRpb24tdG90cC1rZXktMzItYnl0ZXMtb2s=')
         (self.root/'.env').write_text(value,encoding='utf-8',newline='\n');self.tls();return value
     def keypair(self):
         private=self.base/'temporary-private.pem';public=self.base/'public.pem'
@@ -126,7 +128,7 @@ if any('/api/system/about' in a for a in sys.argv):
     @unittest.skipUnless(BASH and SSL,'requires Bash/OpenSSL')
     def test_install_repeated_start_preserves_env_and_loads_verified_images(self):
         self.signed_bundle();original=self.valid_env()
-        self.env.update(TEST_PIN_ENV='1',POSTGRES_PASSWORD='ambient-incorrect-password',EASYOA_PROFILE='dev')
+        self.env.update(TEST_PIN_ENV='1',POSTGRES_PASSWORD='ambient-incorrect-password',EASYOA_PROFILE='dev',EASYOA_TOTP_ENCRYPTION_KEY='ambient-wrong-totp-key')
         for command in ['install','start']:
             r=self.cli(command);self.assertEqual(r.returncode,0,r.stdout+r.stderr)
         self.assertEqual((self.root/'.env').read_text(encoding='utf-8'),original)
@@ -147,7 +149,37 @@ if any('/api/system/about' in a for a in sys.argv):
         self.signed_bundle();self.tls();r=self.cli('install');self.assertEqual(r.returncode,0,r.stdout+r.stderr)
         values=dict(line.split('=',1) for line in (self.root/'.env').read_text(encoding='utf-8').splitlines() if '=' in line and not line.startswith('#'))
         self.assertGreaterEqual(len(values['EASYOA_SESSION_SECRET']),32);self.assertNotIn('CHANGE_ME',values['POSTGRES_PASSWORD'])
+        self.assertEqual(len(base64.b64decode(values['EASYOA_TOTP_ENCRYPTION_KEY'])),32)
+        self.assertNotEqual(values['EASYOA_TOTP_ENCRYPTION_KEY'],values['EASYOA_SESSION_SECRET'])
+        self.assertNotIn(values['EASYOA_TOTP_ENCRYPTION_KEY'],r.stdout+r.stderr)
         self.assertEqual(values['EASYOA_DEV_SEED'],'false');self.assertNotIn(values['EASYOA_SESSION_SECRET'],r.stdout+r.stderr)
+
+    @unittest.skipUnless(BASH and SSL,'requires Bash/OpenSSL')
+    def test_totp_missing_or_invalid_config_is_rejected_without_overwrite(self):
+        self.signed_bundle();original=self.valid_env()
+        for replacement in ['', 'bad-key', 'CHANGE_ME_BASE64_32_BYTE_TOTP_KEY']:
+            value=original.replace('aW50ZWdyYXRpb24tdG90cC1rZXktMzItYnl0ZXMtb2s=',replacement)
+            (self.root/'.env').write_text(value,encoding='utf-8',newline='\n')
+            count=len(self.commands());r=self.cli('start')
+            self.assertNotEqual(r.returncode,0);self.assertIn('EASYOA_TOTP_ENCRYPTION_KEY',r.stdout+r.stderr)
+            self.assertEqual((self.root/'.env').read_text(encoding='utf-8'),value)
+            self.assertFalse(any('up' in a for a in self.commands()[count:]))
+        if PWSH:
+            r=self.invoke([PWSH,'-NoProfile','-Command',f". '{self.root}/scripts/bootstrap/common.ps1'; . '{self.root}/scripts/bootstrap/deploy-env.ps1'; Validate-EnvProd '{self.root}'"])
+            self.assertNotEqual(r.returncode,0)
+
+    @unittest.skipUnless(BASH and SSL,'requires Bash/OpenSSL')
+    def test_restore_rejects_legacy_totp_configuration_before_data_changes(self):
+        self.signed_bundle();self.valid_env()
+        r=self.cli('backup');self.assertEqual(r.returncode,0,r.stdout+r.stderr)
+        backup=next((self.root/'backups').iterdir())
+        path=backup/'.env'
+        path.write_text('\n'.join(line for line in path.read_text(encoding='utf-8').splitlines() if not line.startswith('EASYOA_TOTP_'))+'\n',encoding='utf-8')
+        r=self.invoke(['python3',str(self.root/'scripts/release/backup.py'),'write',str(backup)])
+        self.assertEqual(r.returncode,0,r.stdout+r.stderr)
+        count=len(self.commands());r=self.cli('restore',str(backup),'--yes')
+        self.assertNotEqual(r.returncode,0);self.assertIn('private migration copy',r.stdout+r.stderr)
+        self.assertEqual(len(self.commands()),count)
 
     @unittest.skipUnless(BASH and SSL,'requires Bash/OpenSSL')
     def test_prerelease_bundle_preserves_version_and_installs(self):
@@ -238,7 +270,8 @@ while True:time.sleep(0.1)
         with log.open('w') as f:
             proc=subprocess.Popen([BASH,str(self.root/'easyoactl'),'dev'],cwd=self.base,env=self.env,stdout=f,stderr=f,start_new_session=True)
             try:
-                for _ in range(150):
+                deadline=time.monotonic()+45
+                while time.monotonic()<deadline:
                     if len(list(self.root.glob('pid-*')))==2 and 'development is ready' in log.read_text(encoding='utf-8'):break
                     if proc.poll() is not None:self.fail(log.read_text(encoding='utf-8'))
                     time.sleep(0.1)
@@ -248,6 +281,19 @@ while True:time.sleep(0.1)
                 self.assertFalse(any('down' in a for a in self.commands()))
             finally:
                 if proc.poll() is None:os.killpg(proc.pid,signal.SIGKILL);proc.wait()
+
+    @unittest.skipUnless(PWSH,'PowerShell unavailable')
+    def test_powershell_generates_independent_totp_key_and_rejects_incomplete_rotation(self):
+        script=f". '{self.root}/scripts/bootstrap/common.ps1'; . '{self.root}/scripts/bootstrap/deploy-env.ps1'; Ensure-EnvFile '{self.root}'; Validate-EnvProd '{self.root}'"
+        r=self.invoke([PWSH,'-NoProfile','-Command',script]);self.assertEqual(r.returncode,0,r.stdout+r.stderr)
+        original=(self.root/'.env').read_text(encoding='utf-8')
+        values=dict(line.split('=',1) for line in original.splitlines() if '=' in line and not line.startswith('#'))
+        self.assertEqual(len(base64.b64decode(values['EASYOA_TOTP_ENCRYPTION_KEY'])),32)
+        self.assertNotEqual(values['EASYOA_TOTP_ENCRYPTION_KEY'],values['EASYOA_SESSION_SECRET'])
+        self.assertNotIn(values['EASYOA_TOTP_ENCRYPTION_KEY'],r.stdout+r.stderr)
+        (self.root/'.env').write_text(original.replace('EASYOA_TOTP_PREVIOUS_KEY_VERSION=','EASYOA_TOTP_PREVIOUS_KEY_VERSION=old'),encoding='utf-8')
+        r=self.invoke([PWSH,'-NoProfile','-Command',script]);self.assertNotEqual(r.returncode,0)
+        self.assertIn('previous key/version',r.stdout+r.stderr)
 
     @unittest.skipUnless(PWSH,'PowerShell unavailable')
     def test_powershell_default_help_and_configuration_preservation(self):

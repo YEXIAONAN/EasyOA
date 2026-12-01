@@ -7,6 +7,7 @@ server:
 
 easyoa:
   security:
+    totp-encryption-key: aW50ZWdyYXRpb24tdG90cC1rZXktMzItYnl0ZXMtb2s=
     session-secret: integration-test-session-secret-not-for-production-32
     login-max-failures: 5
     login-lock-minutes: 15

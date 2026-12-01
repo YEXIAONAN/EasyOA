@@ -49,4 +49,12 @@ public interface ProjectMemberRepository extends JpaRepository<ProjectMember, Lo
             where m.user.id = :userId
             """)
     List<ProjectMember> findByUserIdWithProject(@Param("userId") Long userId);
+
+    /** 批量校验「用户 + 项目」成员关系（批量通知发送范围过滤）。 */
+    @Query("""
+            select m from ProjectMember m
+            where m.user.id in :userIds and m.project.id in :projectIds
+            """)
+    List<ProjectMember> findMemberships(@Param("userIds") Collection<Long> userIds,
+            @Param("projectIds") Collection<Long> projectIds);
 }

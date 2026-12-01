@@ -20,5 +20,8 @@ public record LoginRequest(
         String password,
 
         @Pattern(regexp = "^$|\\d{6}", message = "动态验证码为 6 位数字")
-        String totpCode) {
+        String totpCode,
+
+        @Size(max = 64, message = "恢复码过长")
+        String recoveryCode) {
 }

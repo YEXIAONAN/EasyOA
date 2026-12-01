@@ -55,11 +55,11 @@ cd /srv/EasyOA-v0.2.0-rc.1
 ./easyoactl start
 ```
 
-`install` 与 `start` 均检查依赖、签名、配置、TLS、Compose，加载已验证镜像，禁止重新构建/拉取并等待容器、HTTPS API 健康与签名身份检查。签名缺失、文件改动、占位密码、短会话密钥、生产开启开发种子数据都会失败。已有 `.env` 不覆盖；缺失时生成随机数据库密码和会话密钥，权限为 600。源码目录不能走生产入口。
+`install` 与 `start` 均检查依赖、签名、配置、TLS、Compose，加载已验证镜像，禁止重新构建/拉取并等待容器、HTTPS API 健康与签名身份检查。签名缺失、文件改动、占位密码、短会话密钥、生产开启开发种子数据都会失败。已有 `.env` 不覆盖；缺失时生成随机数据库密码、会话密钥和独立 TOTP 加密密钥，权限为 600。源码目录不能走生产入口。
 
 ## 配置与 TLS
 
-已有 `.env` 保留；缺失时 `install` 从 `.env.example` 生成数据库密码与会话密钥。在开放访问前核对域名、端口和证书目录。如手动从模板创建，只在文件不存在时操作，并替换全部 `CHANGE_ME`，不要覆盖原部署配置。
+已有 `.env` 保留；缺失时 `install` 从 `.env.example` 生成数据库密码、会话密钥与独立 TOTP 加密密钥。在开放访问前核对域名、端口和证书目录。如手动从模板创建，只在文件不存在时操作，并替换全部 `CHANGE_ME`，不要覆盖原部署配置。
 
 ### 环境变量
 
@@ -69,7 +69,12 @@ cd /srv/EasyOA-v0.2.0-rc.1
 | --- | --- | --- |
 | `POSTGRES_DB` / `POSTGRES_USER` | 模板均为 `easyoa`；生产必填 | Compose 数据库与 API 身份；已存在卷不会重新初始化身份 |
 | `POSTGRES_PASSWORD` | 生产必填，启动器要求至少 16 字符且非占位 / 已知弱值 | 敏感；首次自动生成随机值，不在已有卷上直接改密码 |
-| `EASYOA_SESSION_SECRET` | 生产必填，至少 32 字符随机值 | 敏感；会话 HMAC，当前还派生 TOTP 加密密钥，轮换需恢复方案 |
+| `EASYOA_SESSION_SECRET` | 生产必填，至少 32 字符随机值 | 敏感；仅会话 HMAC，新 TOTP 密文不依赖此值；轮换使旧会话失效 |
+| `EASYOA_TOTP_ENCRYPTION_KEY` | 所有应用入口必填，Base64 编码的 32 字节随机值 | 敏感；独立 AES-256-GCM 密钥，缺失 / 占位 / 长度错误启动失败；不能与会话密钥复用 |
+| `EASYOA_TOTP_KEY_VERSION` | `1` | 1–32 位字母、数字、下划线、连字符；轮换时改新版本，不能在原版本名下直接换值 |
+| `EASYOA_TOTP_PREVIOUS_KEY` / `EASYOA_TOTP_PREVIOUS_KEY_VERSION` | 留空 | 可选上一独立密钥 / 版本，必须成对且与当前不同；仅用于读取旧 v2 密文 |
+| `EASYOA_TOTP_LEGACY_SESSION_SECRET` | 留空 | 敏感；兼容 v1 的原始会话密钥。升级时显式保留旧值，当前会话密钥不会自动充当解密回退 |
+| `EASYOA_TOTP_MIGRATE_ON_START` | `false` | 严格 `true / false`；备份后显式开启，启动事务内校验全部已存密文并重加密至当前版本，任一失败整批回滚且应用启动失败 |
 | `EASYOA_BASE_URL` | 模板为 `https://localhost` | 外部 HTTPS 访问地址，启动器显示；正式上线设置实际域名 |
 | `EASYOA_PROFILE` | Compose 默认 `prod` | 生产入口要求 prod / 未设置，并强制 prod；`dev` 入口强制 dev |
 | `EASYOA_SESSION_TIMEOUT_MINUTES` | `480` 分钟 | 会话超时，当前生产 Compose 传入 API |
@@ -90,7 +95,33 @@ cd /srv/EasyOA-v0.2.0-rc.1
 
 应用绑定以 `backend/src/main/resources/application*.yml` 与配置类为准。dev 入口只主动导出其使用的开发变量，其他应用参数在手动启动的进程环境中显式设置。生产 Compose 未转发的参数需要受控的部署变更；修改发行包中的 Compose / Nginx 会使签名校验失败，不能靠编辑受保护文件后跳过验证上线。
 
-**密钥轮换限制：** 当前 TOTP 密钥仍由会话密钥派生，与用途分离的开发规则存在差异。更换 `EASYOA_SESSION_SECRET` 会影响原会话和已绑定 TOTP 解密；先准备数据库 / 配置备份、迁移与账号恢复方案，不能只按“重新登录”处理。
+### TOTP 旧部署迁移与密钥轮换
+
+本轮源码修复仍保持 `0.2.0-rc.1` 版本身份；既有官方 RC 资产没有这些改动。生产使用本修复需取得维护者另行审查、签名的构建并走正式发布门禁，不得向旧签名包塞入新 jar 或改保护文件绕过验证。以下用于修复构建的配置与维护窗口演练，本轮未操作生产。
+
+已有 `.env` 不被启动器改写。升级后的 API 和 Bash / PowerShell 入口都会拒绝缺失的独立 TOTP 密钥，错误只指出配置名。仅 `--database-only` 不要求 TOTP 配置。手动启动后端也必须显式提供密钥，不存在开发用的固定 TOTP 密钥回退。
+
+1. 在旧版本维护窗口备份数据库、附件、`.env` 与 TLS，验证备份可恢复；保留原部署与数据卷。保密保存旧 `EASYOA_SESSION_SECRET`，不要先轮换它。
+2. 在新构建的私有配置中保留原数据库身份和会话密钥，通过安全编辑器新增独立随机 `EASYOA_TOTP_ENCRYPTION_KEY`（`openssl rand -base64 32` 的结果，仅安全写入配置、不贴日志 / 命令历史），版本设 `1`。已有 v1 密文时，把**原会话密钥值**显式放入 `EASYOA_TOTP_LEGACY_SESSION_SECRET`，不能填写新生成值；上一 v2 密钥对留空。
+3. 首次可先保持迁移开关 `false`，在隔离恢复库验证原 MFA 登录和受限恢复；此时新绑定写 v2，旧 v1 兼容读取。正式切换时只运行一个 API、暂停外部写流量，设置 `EASYOA_TOTP_MIGRATE_ON_START=true`。Flyway 新增 V9 保留历史列与全部旧数据，重加密由启动应用事务执行，按用户 ID 锁定并覆盖启用、待确认和软删除账号。
+4. 任一 Secret 缺失（已启用）、密文损坏、旧密钥错误或版本缺失都会中止迁移；整个重加密事务回滚，保持服务停止，核对配置与安全备份，不做 `repair` 或批量清空 MFA。成功有 `TOTP_KEY_MIGRATED` 事件与变更数量，可重复运行（已是当前密钥仍校验 GCM）。
+5. 在受控数据库连接中只查询数量，勿导出 Secret。例如当前版本为 `1` 时：
+
+   ```sql
+   select count(*) filter (where totp_secret_encrypted like 'v1:%') as legacy,
+          count(*) filter (where totp_secret_encrypted like 'v2:1:%') as current_key,
+          count(*) filter (where totp_secret_encrypted is not null
+                            and totp_secret_encrypted not like 'v2:1:%') as other_formats,
+          count(*) filter (where totp_enabled and totp_secret_encrypted is null) as missing
+   from users;
+   ```
+
+   `legacy / other_formats / missing` 均应为 0。关闭迁移开关，再验证 ROOT / ADMIN / MEMBER MFA、恢复码、受限会话和普通业务拒绝边界，并做一份新备份及隔离恢复演练。
+6. 在线数据全部转为新密钥后，才可独立轮换 `EASYOA_SESSION_SECRET`（原会话需重新登录）。只要仍有要恢复的 v1 备份，就必须在受保护的离线密钥档案中保留其原会话密钥。只有所有仍保留的备份均有已演练的恢复路径或已过期销毁，才能删除旧密钥的最后一份副本。
+
+后续独立 TOTP 密钥轮换：生成新随机值和新 `KEY_VERSION`，将原独立密钥 / 原版本成对配置为 `PREVIOUS_KEY / PREVIOUS_KEY_VERSION`，备份后开启迁移。全部转为新版本、校验 / 恢复演练成功后，关闭迁移开关；上一密钥的移除仍受历史备份保留条件限制。一次只跨一个上一 v2 版本，跨多版旧备份需按对应私有配置恢复并逐轮迁移。不要在同一版本名下更换密钥，也不要从会话密钥派生新值。
+
+已启用账号遇到解密失败保持拒绝认证，返回 `503 TOTP_SECRET_UNAVAILABLE`，不会自动取消 MFA。先核对密钥 / 版本与备份；用户可通过密码加有效恢复码进入重新绑定，或由可完成 MFA 的 ROOT 经高危通道重置。恢复码和受限会话说明见[安全文档](SECURITY.md#totp-与高危操作)。
 
 受信任 TLS 证书放在配置目录，命名 `easyoa.crt` 和 `easyoa.key`。运行时证书与 `.env` 不在发行签名清单中，允许正常配置。已有证书不会覆盖。本机试用可明确执行：
 
@@ -128,9 +159,13 @@ Windows 对应 `.\easyoactl.ps1 install -SelfSignedTls`；自签名证书不关�
 ./easyoactl restore /srv/EasyOA-v0.2.0-rc.1/backups/easyoa-v0.2.0-rc.1-TIMESTAMP-SUFFIX
 ```
 
-备份短暂停止 API 写入，保存 PostgreSQL custom dump、附件 tar、VERSION、格式号、`.env` 和 TLS，生成校验清单；完成或失败均尝试恢复原先运行的 API。备份在 `backups/`，目录 700、文件 600，**包含部署秘密，应安全异地保存**；不包含发行签名私钥。
+备份短暂停止 API 写入，保存 PostgreSQL custom dump、附件 tar、VERSION、格式号、`.env` 和 TLS，生成校验清单；完成或失败均尝试恢复原先运行的 API。备份包含独立 TOTP 密钥、密钥版本、上一密钥与显式旧会话解密密钥（如配置）；恢复 MFA 需要与数据库密文匹配的这些值。备份在 `backups/`，目录 700、文件 600，**包含部署秘密，应安全异地保存**；不包含发行签名私钥。
 
 恢复拒绝缺失、损坏、危险 tar 路径、较新数据库备份和不同数据库身份/凭据。在终端输入 `RESTORE` 才执行；非交互必须明确传 `--yes`。执行前再做当前部署安全备份。失败时停止 API，保留安全备份，人工查明原因后恢复。仅校验值不能抵御攻击者重写整个本地备份，应保护备份保存渠道。
+
+恢复检查会在数据修改前拒绝缺少新 TOTP 密钥的旧备份。对 V8 / v1 旧快照，保留原件，创建一份权限受控的私有迁移副本；在副本 `.env` 中补独立随机密钥、版本、显式原会话解密密钥，并设置迁移开关，核对域名 / TLS 路径及数据库身份，再对**副本**执行 `python3 scripts/release/backup.py write <副本目录>` 更新本地校验。使用隔离目标执行 `check` 和 `restore` 演练。恢复会复制副本 `.env`，因此它必须包含完整可用的迁移配置。备份校验值不是发行签名，也不能代替私有备份的可信保管。
+
+恢复前验证主要是格式 / 完整性；错误但格式正确的加密密钥只有 GCM 解密校验才能识别。迁移开关开启时启动会校验全部密文；未开启时受影响账号认证失败。不要在未验证 MFA 的恢复环境开放流量。
 
 ## 升级
 
@@ -171,7 +206,7 @@ printf '0.1.1\n' > "$migration_backup/VERSION"
 printf '1\n' > "$migration_backup/FORMAT"
 ```
 
-每个导出命令必须成功；任何失败都先停止后续步骤并处理原因。快照中的 `.env` 必须保留原 `POSTGRES_DB`、`POSTGRES_USER`、`POSTGRES_PASSWORD` 和 `EASYOA_SESSION_SECRET`，后者还用于解密已有 TOTP。确认 `EASYOA_PROFILE=prod`、`EASYOA_DEV_SEED=false`，以及目标端口、域名和 TLS 路径；绝对 TLS 路径应改为新部署保存证书的目录。这些非凭据配置调整须在生成快照校验清单之前完成。旧凭据不满足新启动器安全要求时，先制定数据库凭据轮换方案，不能只编辑 `.env`。
+每个导出命令必须成功；任何失败都先停止后续步骤并处理原因。快照中的 `.env` 必须保留原 `POSTGRES_DB`、`POSTGRES_USER`、`POSTGRES_PASSWORD` 和 `EASYOA_SESSION_SECRET`，旧版 v1 密文需要在迁移副本中显式把原会话密钥保留为 `EASYOA_TOTP_LEGACY_SESSION_SECRET`，并按上文添加独立 TOTP 密钥和迁移开关。确认 `EASYOA_PROFILE=prod`、`EASYOA_DEV_SEED=false`，以及目标端口、域名和 TLS 路径；绝对 TLS 路径应改为新部署保存证书的目录。这些非凭据配置调整须在生成快照校验清单之前完成。旧凭据不满足新启动器安全要求时，先制定数据库凭据轮换方案，不能只编辑 `.env`。
 
 ```bash
 python3 "$new_dir/scripts/release/backup.py" write "$migration_backup"
@@ -250,7 +285,7 @@ release-public-key.pem
 | 证书缺失 / 不受信任 | 配置 `easyoa.crt`、`easyoa.key` 与完整证书链；生产使用受信任证书，本机试用显式自签名 |
 | 容器反复重启 | 查看 API / 数据库日志的第一处错误，检查数据库密码、Flyway 和磁盘；先备份，不删除卷 |
 | HTTPS 健康检查失败 | 检查端口冲突、Nginx、证书挂载、API 健康和 About 签名身份 |
-| 重启后登录失效 / TOTP 验证失败 | 检查是否更换会话密钥；按密钥轮换和恢复方案处理，不反复替换随机密钥 |
+| 重启后登录失效 / TOTP 验证失败 | 会话密钥轮换使旧会话失效；`TOTP_SECRET_UNAVAILABLE` 则核对独立密钥 / 版本、显式 v1 旧密钥与备份，不反复替换随机值或清空绑定 |
 | 上传失败 / 413 | 默认单文件最多 20 MiB；应用请求总上限与边缘 Nginx `client_max_body_size 25m` 均为 25 MiB，包含 multipart 头部。单改 `.env` 中文件上限不会传入当前生产容器，部署调整需同时处理各层和签名 |
 | 恢复或升级失败 | API 保持停止，保留安全备份；核对备份格式、数据库身份和迁移状态后人工恢复，不假定自动回退 |
 | ARM64 / Windows 运维受限 | 当前归档为 linux/amd64；Windows backup / restore / upgrade 尚不支持，按已验证平台执行 |
@@ -259,6 +294,6 @@ release-public-key.pem
 
 - 域名、HTTPS、证书与宿主机访问控制符合实际环境。
 - `.env`、TLS、附件、数据库卷和备份的权限及安全存放位置明确。
-- ROOT 使用独立强密码，完成 TOTP 绑定后再启用管理员强制策略。
+- ROOT 使用独立强密码，完成 TOTP 绑定、离线保存恢复码，并演练管理员重置后的受限重新绑定。
 - 数据库与附件一起备份，保留恢复所需的配置及密钥，并在隔离环境演练恢复。
 - `verify`、服务健康与必要业务操作核对完成；持续关注高风险审计与安全事件。

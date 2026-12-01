@@ -62,7 +62,7 @@ public class CommentPermissionService {
         return comment;
     }
 
-    /** 仅作者本人（编辑 / 撤回）。 */
+    /** 仅作者本人（编辑 / 撤回），且项目未归档。 */
     @Transactional(readOnly = true)
     public Comment requireAuthor(Long commentId) {
         Comment comment = requireViewable(commentId);
@@ -70,6 +70,7 @@ public class CommentPermissionService {
         if (!comment.getAuthor().getId().equals(actor.id())) {
             throw ApiException.forbidden("只能操作自己的评论");
         }
+        projectPermissionService.assertNotArchived(comment.getTask().getProject());
         return comment;
     }
 

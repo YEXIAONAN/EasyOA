@@ -1,6 +1,8 @@
 # EasyOA Distribution / Release 验收记录
 
-当前结论（2026-10-11）：**READY FOR RC TESTING**。官方 `v0.2.0-rc.1` 已自动签名发布并通过 GitHub 重新下载、安装、业务、备份恢复与重启验收；Stable `v0.2.0` 尚未发布。下文按批次保留历史证据，当前远端结果见文末官方 RC 记录。
+历史官方 RC 结论（2026-10-11）：**READY FOR RC TESTING**。官方 `v0.2.0-rc.1` 已自动签名发布并通过 GitHub 重新下载、安装、业务、备份恢复与重启验收；Stable `v0.2.0` 尚未发布。下文按批次保留历史证据，当前远端结果见文末官方 RC 记录。
+
+2026-10-19 的本地可靠性与安全修复见文末独立记录；不会替换下文历史验收结论。
 
 验收日期：2026-10-08 至 2026-10-09。工作区版本：`0.2.0`。
 本记录对应本次发行基础设施实现。业务 Phase 8 / Phase 9 已交付的范围保持不变。
@@ -231,3 +233,50 @@ Windows 原生 CI 发现 30 tests，16 项执行成功，14 项按 Bash / Docker
 本机证据在 Git 忽略的 `.ai-local/rc-validation/official-*`，私有备份不提交。RC Prep 四版本源及 annotated Tag 保持 `0.2.0-rc.1`，不创建 Stable `v0.2.0`。此前三个远端未验证项和正式资产阻塞现已由真实执行消除。
 
 **Release Blockers：无。Final Decision：READY FOR RC TESTING。** RC 仍需实际使用观察，不能视为 Stable 发布授权。已知限制继续适用：linux/amd64 单架构、Windows 运维命令与生产实测范围、v0.1.1 手动迁移；Deferred to v0.2.1 保留会话 / TOTP 密钥用途分离、审计页小文案、Playwright、Dependabot、CodeQL、SBOM，本次未实现。
+
+## 2026-10-19 可靠性与安全本地修复
+
+本轮基线经 `git fetch origin` 确认为 `main / origin/main = 3d42173`；独立本地分支为 `waiting/reliability-security-fixes`。原有未跟踪文件 `docs/local-development.md` 保留且未修改。VERSION、Maven、前端 package / lock 的产品版本继续为 `0.2.0-rc.1`，V1–V8 历史 SQL 不变。以下是本地修复证据，**已发布 RC 资产没有被替换，也未执行 push、merge、Tag、Release 或生产操作**。
+
+### 确认的问题及修复
+
+| 问题 | 基线证据 / 触发条件 | 本轮行为与验证入口 |
+| --- | --- | --- |
+| 移除项目成员后任务范围未收敛 | 真实 PostgreSQL 下，主负责人 / 副负责人 / 协作者移除后列表仍返回原任务，分页总数应为 2 却为 3；空分页另有总数错误为 0 | 任务关系与当前项目可见性同时过滤，列表 / count / 工作台统一；历史任务责任与审计保留，通知生成及历史通知查询也收敛。`RemovedProjectMemberIntegrationTest` 同时检查管理员读取、项目管理角色分离、后续期限扫描及回复旧评论不会给已移除成员发新内容 |
+| ALL 会签并发停滞 | 两个独立事务在实际审批人查询后用屏障同步；旧服务两次返回成功，两行均通过，但实例实际仍为 PENDING | 所有审批写命令先锁实例、再复查权限 / 状态。详情返回 commandVersion，命令携带 expectedVersion，防止重复请求误批下一节点或重新提交后的申请。`ApprovalConcurrencyIntegrationTest` 覆盖 ALL、ANY_ONE、同意 / 拒绝、重复提交、连续节点过期请求、撤回、退回及转交竞争；终态动作 / 审计 / 通知只产生一次 |
+| TOTP 密钥耦合与恢复缺口 | 源码仍从会话密钥派生 v1 加密密钥；启用管理员强制 MFA 后，ROOT 重置的目标未绑定账号会被原登录策略拒绝。原实现解密失败已拒绝认证，本轮没有将其描述为认证绕过 | 独立版本化 AES-GCM 密钥、显式 v1 读取、受控全量迁移、503 诊断，保留拒绝认证；新增哈希一次性恢复码、限流、安全事件及十分钟受限重新绑定。恢复中仅密码不能抢占绑定；ROOT 重置与码恢复的信任边界分开 |
+| 项目概览的分页统计 | 源码只数前 100 条的分类、逾期和阻塞，却使用分页 total 作分母，超过 100 条即不完整 | 后端一条聚合查询，全量已生效顶层任务作为分母；子任务排除、待派发单列、驳回不计、DONE / CLOSED 为已结束。`ProjectTaskStatisticsIntegrationTest` 覆盖 120 条、空项目、五种状态、子任务、待派发 / 驳回、依赖、逾期、合法成员与越权边界 |
+
+新增 `V9__mfa_recovery.sql`，仅添加用户重绑 / 恢复中标记、受限会话标记、恢复码哈希表和独立 MFA 尝试表；不在 SQL 中读取部署密钥或重写旧密文。迁移与恢复步骤见[部署指南](deployment.md#totp-旧部署迁移与密钥轮换)，接口、统计与限流口径见[开发指南](DEVELOPMENT.md#本轮可靠性边界)。
+
+### 验证范围
+
+最终命令退出状态和报告已核对；以下日志保存在本机 Git 忽略目录 `.ai-local/reliability-validation-20261019/`，不把秘密、测试库或备份提交到仓库。
+
+| 检查 | 本轮结果 |
+| --- | --- |
+| 原始基线 `./mvnw test` | 114 tests，0 failures / errors / skipped |
+| 修复后 JDK 21 `./mvnw test` / `./mvnw package` | 两条命令均退出 0，各 145 tests，0 failures / errors / skipped；最终 package 的 25 份 Surefire XML 汇总一致。日志为 `backend-test.log` / `backend-package.log` |
+| 数据库与加密 | Testcontainers PostgreSQL 16，完整 Flyway / JPA validate；V8 含数据升级，核对原 8 份 checksum；实际 pg_dump / pg_restore 保留 MFA 与恢复状态；旧 / 新密文、错误密钥、损坏 / 缺失、独立会话密钥轮换、上一独立密钥、迁移整批回滚与重复迁移均有用例 |
+| MFA 恢复 | 正确密码与一次性码、错误密码、同码并发单次消费、重放、码重新生成、强制策略 / ROOT 重置、已有会话 / 受限会话、过期、CSRF、验证失败计数持久化与 429 均覆盖 |
+| 前端 Node 22 | npm ci、严格应用 / 测试类型检查、12 项 Vitest 组件 / 路由测试、build 通过。仅增加测试工具，原有锁定依赖版本未升级 |
+| 脚本与配置 | 完整 33 项脚本测试通过，0 skipped；含 macOS 原生 PowerShell 7.4.13、真实 Docker Nginx 代理、独立密钥生成、已有配置保留、错误配置阻断、旧备份预检阻断与环境覆盖隔离。生产 / 开发 Compose、Bash / PowerShell 解析、四版本源检查通过 |
+| 运行与 OpenAPI | 固定 jar + 独立本地 PostgreSQL + 实际 Vue 页面验证；最终 package 的 jar 再启动并通过健康、ROOT TOTP 登录、120 条统计、成员撤权与无 Secret 的 MFA 状态冒烟。开发 OpenAPI 实际返回新统计 / 恢复码路由和审批 expectedVersion 契约；prod 文档关闭配置保留 |
+| 浏览器 | Tabbit 实际检查 1440×900、1280×800、1024×600 项目概览：120 总数、40 已结束、33%，无页面横向溢出；短视口导航可达。移除成员后焦点刷新使“我的任务”从 80 降为 0；管理员重绑前 API 403、确认并重新 TOTP 登录后 200；恢复码登录只进入受限页，同码重放明确拒绝。明文 Secret / 恢复码没有写入公开截图 |
+
+并发用例均使用独立事务与同步屏障，不用固定 sleep 制造时序。前端组件测试模拟 API；上述浏览器运行证据是补充，当前没有仓库级 Playwright 全站端到端套件。截图、开发 OpenAPI、Surefire XML、`verification-summary.json`、最终 jar 冒烟结果 `runtime-smoke.json` 和通过日志在上述本机目录，公开截图说明仍标明历史构建，不用旧截图代替本轮证据。验证后已停止本轮 API / Vite、删除本轮临时 PostgreSQL 容器与测试数据、关闭临时浏览器页面并移除生成的私有运行配置，未操作用户已有开发卷。
+
+### 早期失败及纠正
+
+- 修复前有效审批复现的失败为真实产品问题：期望 APPROVED，实际 PENDING；移除成员三种责任角色的范围失败也实际复现。日志分别保留为 `approval-race-before.log` 与 `reproduction-tests.log`。
+- 初版复现夹具的接口 spy `callRealMethod`、空审批表单、合成密钥字节数等设置错误已纠正，不计作产品复现；最终审批回归不使用该 spy，只通过真实命令与事务屏障竞争。
+- 原有“转交后审批返回 403”预期调整为明确的重复 / 过期 409；强制 MFA 原“拒绝登录”预期调整为受限绑定会话，并新增普通业务拒绝断言，没有放宽业务授权。
+- 开发脚本进程就绪用例在同时运行多个 JVM / Docker 测试时曾超过旧 15 秒窗口，单独复测通过；改为有截止时间的 45 秒就绪等待，进程提前退出仍立即失败，最终完整脚本套件通过，没有跳过失败用例。
+- 初次页面联调与 Maven 共用 target 目录，重编译造成临时 NoClassDefFoundError；改用隔离目录中的固定 jar 后重新验证。前端竞态保护的一次误替换影响两个成员刷新方法，严格类型检查捕获后已恢复并重新验证，未靠放宽 TypeScript 通过。
+- 最终 jar 冒烟脚本曾误把不可见项目的既有 404 预期写成 403，并把登出的无 data 响应按业务对象读取；修正脚本后同一最终 jar 完整复测退出 0，未放宽产品授权或修改服务代码。
+
+### 交付与正式发行门禁
+
+本轮交付本地代码、测试、配置示例与文档。旧部署需先做安全备份，显式加入独立 TOTP 密钥与原 v1 解密密钥，在隔离恢复库演练后再开启受控迁移；旧密钥仅在在线密文已迁完、所有仍保留的备份都有可验证恢复路径时才能移除。丢失匹配密钥不能靠重置随机值修复。自定义审批客户端需适配 expectedVersion，绑定确认客户端需处理一次性 recoveryCodes。
+
+正式发布前仍需维护者审查代码与版本安排，单独授权后运行远端 CI、签名新包、从发行资产重新下载 / 验签、干净安装、包含 MFA 的数据库 + 附件 + 私有配置完整备份恢复和旧部署升级演练。本轮没有生成新的官方签名资产、没有验证原生 Windows Docker 部署、没有操作真实生产数据。现有 linux/amd64 发行范围、Windows 运维命令限制和安全事件链并发分叉等已知边界继续适用；本轮不是全产品安全审计。时间线、模板新功能、站外通知、Dependabot / CodeQL / SBOM 等没有扩展。

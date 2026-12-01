@@ -1,6 +1,7 @@
 import { apiRequest, type PageResult } from '@/api/client'
 import type {
   CreateTaskPayload,
+  ProjectTaskStatistics,
   TaskBoard,
   TaskCard,
   TaskDetail,
@@ -33,6 +34,9 @@ export interface MyTaskListParams {
  * 前端据此弹出「忽略依赖并开始」流程。
  */
 export const taskApi = {
+  statistics(projectId: number): Promise<ProjectTaskStatistics> {
+    return apiRequest({ url: `/projects/${projectId}/tasks/statistics`, method: 'get' })
+  },
   board(projectId: number): Promise<TaskBoard> {
     return apiRequest({ url: `/projects/${projectId}/tasks/board`, method: 'get' })
   },

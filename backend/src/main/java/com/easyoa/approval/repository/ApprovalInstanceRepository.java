@@ -1,5 +1,7 @@
 package com.easyoa.approval.repository;
 
+import jakarta.persistence.LockModeType;
+
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -7,6 +9,7 @@ import java.util.Optional;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -15,6 +18,11 @@ import com.easyoa.approval.domain.ApprovalStatus;
 import com.easyoa.approval.domain.ApproverStatus;
 
 public interface ApprovalInstanceRepository extends JpaRepository<ApprovalInstance, Long> {
+
+    /** 命令统一先锁实例，再读取节点和审批人；锁持续到事务提交。 */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select i from ApprovalInstance i where i.id = :id")
+    Optional<ApprovalInstance> findByIdForUpdate(@Param("id") Long id);
 
     @Query("""
             select i from ApprovalInstance i

@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Validate a local backup without executing its configuration or SQL."""
 import argparse
+import base64
+import re
 import hashlib
 from pathlib import Path
 from archive import validate as validate_archive
@@ -19,6 +21,27 @@ def env_values(path):
         if key in result: raise ValueError('Duplicate backup environment variable.')
         result[key]=value.strip().strip('"').strip("'")
     return result
+
+def validate_mfa_config(values):
+    def key(name):
+        value=values.get(name,'')
+        try:
+            if len(base64.b64decode(value,validate=True))!=32: raise ValueError()
+        except (ValueError,TypeError):
+            raise ValueError(name+' must be a Base64 32-byte key. Prepare a private migration copy of legacy backup configuration before restore.') from None
+    key('EASYOA_TOTP_ENCRYPTION_KEY')
+    session=values.get('EASYOA_SESSION_SECRET','')
+    active=values['EASYOA_TOTP_ENCRYPTION_KEY']
+    if active==session or base64.b64decode(active)==hashlib.sha256(session.encode()).digest(): raise ValueError('Backup TOTP encryption key must be independent of session secret.')
+    legacy=values.get('EASYOA_TOTP_LEGACY_SESSION_SECRET','')
+    if legacy and (len(legacy)<32 or 'CHANGE_ME' in legacy): raise ValueError('Invalid backup TOTP legacy key.')
+    version=values.get('EASYOA_TOTP_KEY_VERSION','1')
+    if not re.fullmatch(r'[A-Za-z0-9_-]{1,32}',version): raise ValueError('Invalid backup TOTP key version.')
+    if values.get('EASYOA_TOTP_PREVIOUS_KEY') or values.get('EASYOA_TOTP_PREVIOUS_KEY_VERSION'):
+        key('EASYOA_TOTP_PREVIOUS_KEY')
+        if not re.fullmatch(r'[A-Za-z0-9_-]{1,32}',values.get('EASYOA_TOTP_PREVIOUS_KEY_VERSION','')): raise ValueError('Incomplete backup TOTP previous key/version.')
+        if version==values['EASYOA_TOTP_PREVIOUS_KEY_VERSION'] or values['EASYOA_TOTP_ENCRYPTION_KEY']==values['EASYOA_TOTP_PREVIOUS_KEY']: raise ValueError('Backup TOTP keys/versions must be distinct.')
+    if values.get('EASYOA_TOTP_MIGRATE_ON_START','false') not in ('true','false'): raise ValueError('Invalid backup TOTP migration switch.')
 
 def checksum(path):
     with path.open('rb') as stream: return hashlib.file_digest(stream,'sha256').hexdigest()
@@ -43,6 +66,7 @@ def check(root,current):
     old=validate_version((root/'VERSION').read_text().strip()); new=validate_version((current/'VERSION').read_text().strip())
     if tuple(map(int,old.split('-')[0].split('.')))>tuple(map(int,new.split('-')[0].split('.'))): raise ValueError('A newer database backup cannot be restored into an older application.')
     before=env_values(root/'.env'); target=env_values(current/'.env')
+    validate_mfa_config(before)
     if any(before.get(k)!=target.get(k) for k in ['POSTGRES_DB','POSTGRES_USER','POSTGRES_PASSWORD']):
         raise ValueError('Backup database identity/credentials differ. Prepare the matching deployment configuration before restore.')
     with (root/'database.dump').open('rb') as stream:

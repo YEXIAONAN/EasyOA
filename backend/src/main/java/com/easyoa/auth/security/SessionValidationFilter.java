@@ -9,8 +9,12 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import com.easyoa.auth.application.SessionService;
+import com.easyoa.common.exception.ErrorCode;
+import com.easyoa.common.response.ApiResponse;
 import com.easyoa.common.security.RestAuthenticationEntryPoint;
 import com.easyoa.common.security.SecurityUser;
+import com.easyoa.security.application.MfaService;
+import com.fasterxml.jackson.databind.ObjectMapper;
 
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -31,11 +35,17 @@ public class SessionValidationFilter extends OncePerRequestFilter {
 
     private final SessionService sessionService;
     private final RestAuthenticationEntryPoint authenticationEntryPoint;
+    private final MfaService mfaService;
+    private final ObjectMapper objectMapper;
 
     public SessionValidationFilter(SessionService sessionService,
-            RestAuthenticationEntryPoint authenticationEntryPoint) {
+            RestAuthenticationEntryPoint authenticationEntryPoint,
+            MfaService mfaService,
+            ObjectMapper objectMapper) {
         this.sessionService = sessionService;
         this.authenticationEntryPoint = authenticationEntryPoint;
+        this.mfaService = mfaService;
+        this.objectMapper = objectMapper;
     }
 
     @Override
@@ -46,7 +56,8 @@ public class SessionValidationFilter extends OncePerRequestFilter {
 
         if (session != null && authentication != null && authentication.isAuthenticated()
                 && authentication.getPrincipal() instanceof SecurityUser user) {
-            if (!sessionService.validateAndTouch(session.getId(), user.id())) {
+            SessionService.SessionValidation validation = sessionService.validateAndTouch(session.getId(), user.id());
+            if (!validation.valid()) {
                 try {
                     session.invalidate();
                 } catch (IllegalStateException ignored) {
@@ -57,8 +68,28 @@ public class SessionValidationFilter extends OncePerRequestFilter {
                         new InsufficientAuthenticationException("会话已失效"));
                 return;
             }
+            boolean requiresSetup = !validation.mfaSetupOnly()
+                    && mfaService.requiresSetup(validation.totpEnabled(), validation.mfaRebindRequired(),
+                            validation.systemRole());
+            if ((validation.mfaSetupOnly() || requiresSetup) && !isEnrollmentRequest(request)) {
+                response.setStatus(403);
+                response.setContentType("application/json;charset=UTF-8");
+                objectMapper.writeValue(response.getWriter(), ApiResponse.error(
+                        ErrorCode.MFA_SETUP_REQUIRED.name(),
+                        "请先完成动态口令绑定，再重新登录"));
+                return;
+            }
         }
         filterChain.doFilter(request, response);
+    }
+
+    private boolean isEnrollmentRequest(HttpServletRequest request) {
+        String path = request.getRequestURI();
+        String method = request.getMethod();
+        return (method.equals("GET") && (path.equals("/api/auth/me") || path.equals("/api/security/mfa")))
+                || (method.equals("POST") && (path.equals("/api/security/mfa/enrollment")
+                    || path.equals("/api/security/mfa/enrollment/confirm")))
+                || (method.equals("DELETE") && path.equals("/api/security/mfa/enrollment"));
     }
 
     /** 无需登录即可访问的端点跳过校验，避免无谓的数据库查询。 */
@@ -66,6 +97,6 @@ public class SessionValidationFilter extends OncePerRequestFilter {
     protected boolean shouldNotFilter(HttpServletRequest request) {
         String path = request.getRequestURI();
         return path.equals("/api/auth/login") || path.equals("/api/auth/logout") || path.equals("/api/csrf")
-                || path.startsWith("/api/setup/") || path.startsWith("/actuator/health");
+                || path.equals("/api/system/about") || path.startsWith("/api/setup/") || path.startsWith("/actuator/health");
     }
 }

@@ -82,6 +82,12 @@ function Start-Development {
             POSTGRES_PASSWORD = (Get-DevValue 'POSTGRES_PASSWORD' 'easyoa_dev_password')
             EASYOA_API_PORT = $apiPort
             EASYOA_SESSION_SECRET = (Get-DevValue 'EASYOA_SESSION_SECRET' 'dev-only-session-secret-please-change-32chars')
+            EASYOA_TOTP_ENCRYPTION_KEY = (Get-DevValue 'EASYOA_TOTP_ENCRYPTION_KEY' '')
+            EASYOA_TOTP_KEY_VERSION = (Get-DevValue 'EASYOA_TOTP_KEY_VERSION' '1')
+            EASYOA_TOTP_PREVIOUS_KEY = (Get-DevValue 'EASYOA_TOTP_PREVIOUS_KEY' '')
+            EASYOA_TOTP_PREVIOUS_KEY_VERSION = (Get-DevValue 'EASYOA_TOTP_PREVIOUS_KEY_VERSION' '')
+            EASYOA_TOTP_LEGACY_SESSION_SECRET = (Get-DevValue 'EASYOA_TOTP_LEGACY_SESSION_SECRET' '')
+            EASYOA_TOTP_MIGRATE_ON_START = (Get-DevValue 'EASYOA_TOTP_MIGRATE_ON_START' 'false')
             EASYOA_DEV_SEED = (Get-DevValue 'EASYOA_DEV_SEED' 'true')
             EASYOA_DB_URL = "jdbc:postgresql://127.0.0.1:${dbPort}/$db"
             EASYOA_STORAGE_PATH = (Join-Path $Root 'storage\files')
@@ -90,6 +96,7 @@ function Start-Development {
             SERVER_ADDRESS = '127.0.0.1'
         }
     }
+    if (-not $DatabaseOnly -and -not (Test-TotpConfig $envValues.EASYOA_TOTP_ENCRYPTION_KEY $envValues.EASYOA_TOTP_KEY_VERSION $envValues.EASYOA_TOTP_PREVIOUS_KEY $envValues.EASYOA_TOTP_PREVIOUS_KEY_VERSION $envValues.EASYOA_TOTP_LEGACY_SESSION_SECRET $envValues.EASYOA_SESSION_SECRET $envValues.EASYOA_TOTP_MIGRATE_ON_START)) { Die 'Invalid TOTP configuration; existing .env was preserved.' }
     $originals = @{}
     $api = $null; $web = $null
     try {

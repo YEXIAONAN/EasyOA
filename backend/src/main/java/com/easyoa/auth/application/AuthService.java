@@ -27,11 +27,9 @@ import com.easyoa.common.requestid.RequestContext;
 import com.easyoa.common.security.SecurityUser;
 import com.easyoa.common.util.IpUtils;
 import com.easyoa.security.application.MfaService;
-import com.easyoa.security.application.SecuritySettingsService;
 import com.easyoa.securityevent.application.SecurityEventService;
 import com.easyoa.securityevent.domain.SecurityEventType;
 import com.easyoa.user.application.UserService;
-import com.easyoa.user.domain.SystemRole;
 import com.easyoa.user.domain.User;
 import com.easyoa.user.dto.UserProfileResponse;
 
@@ -64,14 +62,13 @@ public class AuthService {
     private final SessionService sessionService;
     private final LoginAttemptService loginAttemptService;
     private final MfaService mfaService;
-    private final SecuritySettingsService securitySettingsService;
     private final AuditService auditService;
     private final SecurityEventService securityEventService;
 
     public AuthService(AuthenticationManager authenticationManager, SecurityContextRepository securityContextRepository,
             PasswordEncoder passwordEncoder, PasswordPolicy passwordPolicy, UserService userService,
             SessionService sessionService, LoginAttemptService loginAttemptService, MfaService mfaService,
-            SecuritySettingsService securitySettingsService, AuditService auditService,
+            AuditService auditService,
             SecurityEventService securityEventService) {
         this.authenticationManager = authenticationManager;
         this.securityContextRepository = securityContextRepository;
@@ -81,7 +78,6 @@ public class AuthService {
         this.sessionService = sessionService;
         this.loginAttemptService = loginAttemptService;
         this.mfaService = mfaService;
-        this.securitySettingsService = securitySettingsService;
         this.auditService = auditService;
         this.securityEventService = securityEventService;
     }
@@ -125,15 +121,15 @@ public class AuthService {
         }
 
         SecurityUser principal = (SecurityUser) authentication.getPrincipal();
-        assertTotpSatisfied(request, principal, username, ip);
-        establishSession(authentication, httpRequest, httpResponse, principal);
+        boolean setupOnly = assertTotpSatisfied(request, principal, username, ip);
+        establishSession(authentication, httpRequest, httpResponse, principal, setupOnly);
         loginAttemptService.recordSuccess(principal.username(), ip);
         userService.recordLogin(principal.id(), Instant.now());
         auditService.record(AuditEntry.action(AuditActions.AUTH_LOGIN_SUCCEEDED).actor(principal.id(),
-                principal.username()));
+                principal.username()).after(java.util.Map.of("mfaSetupOnly", setupOnly)));
 
         UserProfileResponse profile = userService.getProfile(principal.id());
-        return CurrentUserResponse.from(profile);
+        return CurrentUserResponse.from(profile, setupOnly);
     }
 
     /**
@@ -142,13 +138,36 @@ public class AuthService {
      * <p>刻意放在「建立会话之前」：密码正确但动态口令未通过时，
      * 不得创建任何登录态。
      */
-    private void assertTotpSatisfied(LoginRequest request, SecurityUser principal, String username, String ip) {
+    private boolean assertTotpSatisfied(LoginRequest request, SecurityUser principal, String username, String ip) {
+        if (request.recoveryCode() != null && !request.recoveryCode().isBlank()) {
+            try {
+                mfaService.recoverWithCode(principal.id(), request.recoveryCode().trim());
+            } catch (ApiException ex) {
+                loginAttemptService.recordFailure(username, ip, "BAD_RECOVERY_CODE");
+                throw ex;
+            }
+            return true;
+        }
+        if (mfaService.requiresRecoveryCode(principal.id())) {
+            throw new ApiException(ErrorCode.MFA_RECOVERY_REQUIRED);
+        }
         if (principal.totpEnabled()) {
             String code = request.totpCode();
             if (code == null || code.isBlank()) {
                 throw new ApiException(ErrorCode.TOTP_REQUIRED);
             }
-            if (!mfaService.verifyCode(principal.id(), code)) {
+            boolean verified;
+            try {
+                verified = mfaService.verifyCode(principal.id(), code);
+            } catch (ApiException ex) {
+                if (ex.errorCode() == ErrorCode.TOTP_SECRET_UNAVAILABLE) {
+                    loginAttemptService.recordFailure(username, ip, "TOTP_SECRET_UNAVAILABLE");
+                    auditService.record(AuditEntry.action(AuditActions.AUTH_LOGIN_FAILED, RiskLevel.CRITICAL)
+                            .actor(principal.id(), username).reason("TOTP_SECRET_UNAVAILABLE：检查部署密钥配置"));
+                }
+                throw ex;
+            }
+            if (!verified) {
                 long failures = loginAttemptService.recordFailure(username, ip, "BAD_TOTP");
                 if (loginAttemptService.hasReachedThreshold(failures)) {
                     securityEventService.record(SecurityEventType.LOGIN_BLOCKED, "WARNING",
@@ -160,16 +179,9 @@ public class AuthService {
                         .reason("动态验证码错误"));
                 throw new ApiException(ErrorCode.TOTP_INVALID);
             }
-            return;
+            return false;
         }
-        // 未绑定动态口令的管理员：策略开启时直接拒绝登录，强制先完成绑定
-        if (securitySettingsService.totpRequiredForAdmins() && isAdminRole(principal.systemRole())) {
-            throw new ApiException(ErrorCode.MFA_SETUP_REQUIRED);
-        }
-    }
-
-    private boolean isAdminRole(SystemRole role) {
-        return role == SystemRole.ROOT || role == SystemRole.ADMIN;
+        return mfaService.requiresSetup(principal.id());
     }
 
     /** 登出：撤销会话记录、清理安全上下文并审计。 */
@@ -218,7 +230,7 @@ public class AuthService {
 
     /** 建立登录态：Session Fixation 防护 → 保存 SecurityContext → 登记会话记录。 */
     private void establishSession(Authentication authentication, HttpServletRequest request,
-            HttpServletResponse response, SecurityUser principal) {
+            HttpServletResponse response, SecurityUser principal, boolean setupOnly) {
         HttpSession existing = request.getSession(false);
         if (existing != null) {
             // Session Fixation 防护：登录前后更换 Session ID
@@ -233,6 +245,6 @@ public class AuthService {
         if (session == null) {
             throw new IllegalStateException("登录后未能创建会话");
         }
-        sessionService.register(session.getId(), principal.id());
+        sessionService.register(session.getId(), principal.id(), setupOnly);
     }
 }

@@ -15,6 +15,10 @@ public enum SecurityEventType {
     ROOT_SENSITIVE_OPERATION,
     /** MFA / TOTP 重置。 */
     MFA_RESET,
+    MFA_RECOVERY,
+    MFA_RECOVERY_FAILED,
+    MFA_RECOVERY_CODES_GENERATED,
+    TOTP_KEY_MIGRATED,
     /** 审计数据清理。 */
     AUDIT_DATA_PURGE,
     /** 安全策略变更。 */

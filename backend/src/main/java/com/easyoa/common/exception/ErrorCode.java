@@ -48,9 +48,12 @@ public enum ErrorCode {
     // 不能被前端全局 401 处理器当成「会话失效」而清空页面状态。
     TOTP_REQUIRED(HttpStatus.UNPROCESSABLE_ENTITY, "该账号已启用动态口令，请输入 6 位验证码"),
     TOTP_INVALID(HttpStatus.UNPROCESSABLE_ENTITY, "动态验证码不正确或已过期"),
+    TOTP_SECRET_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "动态口令密钥无法读取，请联系管理员核对加密配置或使用恢复码"),
+    MFA_RECOVERY_INVALID(HttpStatus.UNPROCESSABLE_ENTITY, "恢复码无效或已使用"),
+    MFA_RECOVERY_REQUIRED(HttpStatus.UNPROCESSABLE_ENTITY, "账号恢复尚未完成，请使用另一枚未使用的恢复码继续绑定"),
     TOTP_ALREADY_ENABLED(HttpStatus.CONFLICT, "动态口令已绑定，请勿重复操作"),
     TOTP_NOT_ENABLED(HttpStatus.CONFLICT, "当前账号尚未绑定动态口令"),
-    MFA_SETUP_REQUIRED(HttpStatus.FORBIDDEN, "管理员账号必须先绑定动态口令才能登录"),
+    MFA_SETUP_REQUIRED(HttpStatus.FORBIDDEN, "当前会话仅用于动态口令绑定，请完成绑定后重新登录"),
     MFA_REQUIRED(HttpStatus.FORBIDDEN, "执行高危操作前请先绑定动态口令"),
     SENSITIVE_OPERATION_DENIED(HttpStatus.FORBIDDEN, "该高危操作仅限 ROOT 执行"),
     CONFIRMATION_MISMATCH(HttpStatus.UNPROCESSABLE_ENTITY, "最终确认口令不正确"),

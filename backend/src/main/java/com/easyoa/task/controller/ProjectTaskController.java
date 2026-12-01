@@ -1,5 +1,8 @@
 package com.easyoa.task.controller;
 
+import com.easyoa.task.application.TaskStatisticsService;
+import com.easyoa.task.dto.ProjectTaskStatistics;
+
 import java.util.List;
 
 import org.springframework.web.bind.annotation.GetMapping;
@@ -37,10 +40,18 @@ public class ProjectTaskController {
 
     private final TaskService taskService;
     private final TaskStatusService taskStatusService;
+    private final TaskStatisticsService statisticsService;
 
-    public ProjectTaskController(TaskService taskService, TaskStatusService taskStatusService) {
+    public ProjectTaskController(TaskService taskService, TaskStatusService taskStatusService,
+            TaskStatisticsService statisticsService) {
         this.taskService = taskService;
         this.taskStatusService = taskStatusService;
+        this.statisticsService = statisticsService;
+    }
+
+    @GetMapping("/tasks/statistics")
+    public ApiResponse<ProjectTaskStatistics> statistics(@PathVariable Long projectId) {
+        return ApiResponse.ok(statisticsService.statistics(projectId));
     }
 
     /**

@@ -240,6 +240,37 @@ class CommentIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(status().isNotFound());
     }
 
+    @Test
+    @DisplayName("归档项目只读：评论编辑 / 撤回 / 新增均被拒绝，读取与历史保持可用")
+    void archivedProjectBlocksCommentWrites() throws Exception {
+        Fixture f = setup();
+        Long commentId = createComment(f.memberSession(), f.taskId(), "归档前评论", null);
+
+        mockMvc.perform(post("/api/projects/{id}/archive", f.projectId())
+                        .session(f.rootSession()).with(csrf()))
+                .andExpect(status().isOk());
+
+        // 读取仍可用
+        mockMvc.perform(get("/api/tasks/{id}/comments", f.taskId()).session(f.memberSession()))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/comments/{id}/versions", commentId).session(f.memberSession()))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(put("/api/comments/{id}", commentId)
+                        .session(f.memberSession()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("content", "归档后编辑"))))
+                .andExpect(status().isConflict());
+        mockMvc.perform(post("/api/comments/{id}/withdraw", commentId)
+                        .session(f.memberSession()).with(csrf()))
+                .andExpect(status().isConflict());
+        mockMvc.perform(post("/api/tasks/{id}/comments", f.taskId())
+                        .session(f.memberSession()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("content", "归档后新评论"))))
+                .andExpect(status().isConflict());
+    }
+
     // --- 辅助 -----------------------------------------------------------------
 
     private Long createComment(MockHttpSession session, Long taskId, String content, Long parentId)

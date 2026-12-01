@@ -135,7 +135,7 @@ async function submitApproval(): Promise<void> {
 async function approve(): Promise<void> {
   if (!detail.value) return
   try {
-    detail.value = await approvalApi.approve(detail.value.id)
+    detail.value = await approvalApi.approve(detail.value.id, detail.value.commandVersion)
     notification.success('已同意')
   } catch (error) {
     notification.error(error)
@@ -157,8 +157,8 @@ async function confirmReview(): Promise<void> {
   try {
     detail.value =
       reviewAction.value === 'reject'
-        ? await approvalApi.reject(detail.value.id, reviewComment.value.trim())
-        : await approvalApi.returnForReview(detail.value.id, reviewComment.value.trim())
+        ? await approvalApi.reject(detail.value.id, reviewComment.value.trim(), detail.value.commandVersion)
+        : await approvalApi.returnForReview(detail.value.id, reviewComment.value.trim(), detail.value.commandVersion)
     reviewOpen.value = false
     notification.success(reviewAction.value === 'reject' ? '已拒绝' : '已退回，等待申请人修改后重新提交')
   } catch (error) {
@@ -176,7 +176,7 @@ async function withdraw(): Promise<void> {
   })
   if (!confirmed) return
   try {
-    detail.value = await approvalApi.withdraw(detail.value.id)
+    detail.value = await approvalApi.withdraw(detail.value.id, detail.value.commandVersion)
     notification.success('已撤回申请')
   } catch (error) {
     notification.error(error)
@@ -193,6 +193,7 @@ async function confirmTransfer(): Promise<void> {
       detail.value.id,
       transferFrom.value,
       transferTo.value,
+      detail.value.commandVersion,
       transferComment.value.trim() || undefined,
     )
     transferOpen.value = false

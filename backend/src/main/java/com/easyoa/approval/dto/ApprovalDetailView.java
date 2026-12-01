@@ -14,6 +14,7 @@ import com.easyoa.task.dto.TaskUserBrief;
  */
 public record ApprovalDetailView(
         Long id,
+        long commandVersion,
         String title,
         String templateName,
         int templateVersionNo,

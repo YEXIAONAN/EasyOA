@@ -95,6 +95,8 @@ public interface TaskRepository extends JpaRepository<Task, Long> {
             join fetch t.primaryAssignee
             left join fetch t.deputyAssignee
             where t.assignmentState = :state
+              and (:scopeAll = true or exists (select m.id from ProjectMember m
+                   where m.project = t.project and m.user.id = :userId))
               and (t.primaryAssignee.id = :userId
                    or t.deputyAssignee.id = :userId
                    or exists (select c.id from TaskCollaborator c where c.task = t and c.user.id = :userId))
@@ -110,6 +112,8 @@ public interface TaskRepository extends JpaRepository<Task, Long> {
             countQuery = """
             select count(t) from Task t
             where t.assignmentState = :state
+              and (:scopeAll = true or exists (select m.id from ProjectMember m
+                   where m.project = t.project and m.user.id = :userId))
               and (t.primaryAssignee.id = :userId
                    or t.deputyAssignee.id = :userId
                    or exists (select c.id from TaskCollaborator c where c.task = t and c.user.id = :userId))
@@ -121,7 +125,7 @@ public interface TaskRepository extends JpaRepository<Task, Long> {
                    or lower(t.title) like :keyword
                    or lower(t.project.name) like :keyword)
             """)
-    Page<Task> searchMyTasks(@Param("userId") Long userId,
+    Page<Task> searchMyTasks(@Param("userId") Long userId, @Param("scopeAll") boolean scopeAll,
             @Param("state") AssignmentState state,
             @Param("openOnly") boolean openOnly,
             @Param("doneOnly") boolean doneOnly,
@@ -135,12 +139,14 @@ public interface TaskRepository extends JpaRepository<Task, Long> {
     @Query("""
             select count(t) from Task t
             where t.assignmentState = :state
+              and (:scopeAll = true or exists (select m.id from ProjectMember m
+                   where m.project = t.project and m.user.id = :userId))
               and (t.primaryAssignee.id = :userId
                    or t.deputyAssignee.id = :userId
                    or exists (select c.id from TaskCollaborator c where c.task = t and c.user.id = :userId))
               and t.status.systemType not in :finishedTypes
             """)
-    long countMyOpenTasks(@Param("userId") Long userId, @Param("state") AssignmentState state,
+    long countMyOpenTasks(@Param("userId") Long userId, @Param("scopeAll") boolean scopeAll, @Param("state") AssignmentState state,
             @Param("finishedTypes") Collection<TaskStatusType> finishedTypes);
 
     /**
@@ -174,6 +180,8 @@ public interface TaskRepository extends JpaRepository<Task, Long> {
     @Query("""
             select count(t) from Task t
             where t.assignmentState = :state
+              and (:scopeAll = true or exists (select m.id from ProjectMember m
+                   where m.project = t.project and m.user.id = :userId))
               and (t.primaryAssignee.id = :userId
                    or t.deputyAssignee.id = :userId
                    or exists (select c.id from TaskCollaborator c where c.task = t and c.user.id = :userId))
@@ -181,7 +189,7 @@ public interface TaskRepository extends JpaRepository<Task, Long> {
               and t.plannedEndAt is not null
               and t.plannedEndAt <= :dueBefore
             """)
-    long countMyDueSoonTasks(@Param("userId") Long userId, @Param("state") AssignmentState state,
+    long countMyDueSoonTasks(@Param("userId") Long userId, @Param("scopeAll") boolean scopeAll, @Param("state") AssignmentState state,
             @Param("finishedTypes") Collection<TaskStatusType> finishedTypes,
             @Param("dueBefore") Instant dueBefore);
 

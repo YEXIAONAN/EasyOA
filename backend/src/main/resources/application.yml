@@ -74,6 +74,12 @@ management:
 
 easyoa:
   security:
+    totp-encryption-key: ${EASYOA_TOTP_ENCRYPTION_KEY:}
+    totp-key-version: ${EASYOA_TOTP_KEY_VERSION:1}
+    totp-previous-key: ${EASYOA_TOTP_PREVIOUS_KEY:}
+    totp-previous-key-version: ${EASYOA_TOTP_PREVIOUS_KEY_VERSION:}
+    totp-legacy-session-secret: ${EASYOA_TOTP_LEGACY_SESSION_SECRET:}
+    totp-migrate-on-start: ${EASYOA_TOTP_MIGRATE_ON_START:false}
     session-timeout: ${EASYOA_SESSION_TIMEOUT_MINUTES:480}m
     login-max-failures: ${EASYOA_LOGIN_MAX_FAILURES:5}
     login-lock-minutes: ${EASYOA_LOGIN_LOCK_MINUTES:15}

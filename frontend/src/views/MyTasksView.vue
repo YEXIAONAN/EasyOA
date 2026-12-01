@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue'
+import { onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Search } from '@element-plus/icons-vue'
 
@@ -39,6 +39,7 @@ const total = ref(0)
 const items = ref<TaskCard[]>([])
 const loading = ref(false)
 const loadError = ref<string | null>(null)
+let requestId = 0
 
 function readFilterFromQuery(): void {
   const filter = route.query.filter
@@ -47,8 +48,11 @@ function readFilterFromQuery(): void {
 }
 
 async function load(): Promise<void> {
+  const request = ++requestId
   loading.value = true
   loadError.value = null
+  items.value = []
+  total.value = 0
   try {
     const result = await taskApi.my({
       filter: activeFilter.value,
@@ -56,16 +60,22 @@ async function load(): Promise<void> {
       page: page.value,
       size: pageSize,
     })
+    if (request !== requestId) return
     items.value = result.items
     total.value = result.total
   } catch (error) {
+    if (request !== requestId) return
     loadError.value = error instanceof ApiError ? error.message : '任务加载失败'
   } finally {
-    loading.value = false
+    if (request === requestId) loading.value = false
   }
 }
 
+function refreshOnFocus(): void { void load() }
+onBeforeUnmount(() => { requestId++; window.removeEventListener('focus', refreshOnFocus) })
+
 onMounted(() => {
+  window.addEventListener('focus', refreshOnFocus)
   readFilterFromQuery()
   void load()
 })

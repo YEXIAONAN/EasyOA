@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { onMounted, ref, watch } from 'vue'
 
 import { ApiError } from '@/api/errors'
 import { authApi } from '@/api/modules/auth'
@@ -10,6 +10,7 @@ import EasyDialog from '@/components/easy/EasyDialog.vue'
 import EasyEmpty from '@/components/easy/EasyEmpty.vue'
 import EasyInput from '@/components/easy/EasyInput.vue'
 import EasyStatus from '@/components/easy/EasyStatus.vue'
+import RecoveryCodesList from '@/components/security/RecoveryCodesList.vue'
 import MfaEnrollmentDialog from '@/components/security/MfaEnrollmentDialog.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useNotificationStore } from '@/stores/notification'
@@ -34,6 +35,23 @@ const disablePassword = ref('')
 const disableCode = ref('')
 const disableError = ref<string | null>(null)
 const submitting = ref(false)
+const recoveryOpen = ref(false)
+const recoveryPassword = ref('')
+const recoveryCode = ref('')
+const recoveryCodes = ref<string[]>([])
+const recoveryError = ref<string | null>(null)
+watch(recoveryOpen, () => { recoveryPassword.value = ''; recoveryCode.value = ''; recoveryCodes.value = []; recoveryError.value = null })
+
+async function generateRecoveryCodes(): Promise<void> {
+  submitting.value = true
+  recoveryError.value = null
+  try {
+    recoveryCodes.value = await securityApi.regenerateRecoveryCodes({ currentPassword: recoveryPassword.value, code: recoveryCode.value.trim() })
+    recoveryPassword.value = ''; recoveryCode.value = ''
+    void load()
+  } catch (error) { recoveryError.value = error instanceof ApiError ? error.message : '恢复码生成失败' }
+  finally { submitting.value = false }
+}
 
 async function load(): Promise<void> {
   loading.value = true
@@ -131,7 +149,9 @@ async function revoke(session: SessionSummary): Promise<void> {
 
         <div class="section__actions">
           <template v-if="mfa?.enabled">
-            <EasyButton @click="disableOpen = true">解绑动态口令</EasyButton>
+            <span>剩余恢复码：{{ mfa.recoveryCodesRemaining }}</span>
+            <EasyButton @click="recoveryOpen = true">生成新恢复码</EasyButton>
+            <EasyButton v-if="!mfa.requiredForAdmins || !auth.isAdminLike" @click="disableOpen = true">解绑动态口令</EasyButton>
           </template>
           <template v-else>
             <EasyButton variant="primary" @click="enrollOpen = true">绑定动态口令</EasyButton>
@@ -175,6 +195,20 @@ async function revoke(session: SessionSummary): Promise<void> {
     </template>
 
     <MfaEnrollmentDialog v-model="enrollOpen" @bound="load" />
+
+    <EasyDialog v-model="recoveryOpen" title="一次性恢复码" :width="460">
+      <RecoveryCodesList v-if="recoveryCodes.length" :codes="recoveryCodes" />
+      <div v-else class="disable">
+        <p>新恢复码生成后，旧恢复码立即失效。需要当前密码与动态口令。</p>
+        <EasyInput v-model="recoveryPassword" label="当前密码" type="password" autocomplete="current-password" />
+        <EasyInput v-model="recoveryCode" label="动态验证码" maxlength="6" autocomplete="one-time-code" />
+        <p v-if="recoveryError" role="alert">{{ recoveryError }}</p>
+      </div>
+      <template #footer>
+        <EasyButton v-if="recoveryCodes.length" variant="primary" @click="recoveryOpen = false">已保存，完成</EasyButton>
+        <EasyButton v-else variant="primary" :loading="submitting" @click="generateRecoveryCodes">生成新恢复码</EasyButton>
+      </template>
+    </EasyDialog>
 
     <EasyDialog v-model="disableOpen" title="解绑动态口令" :width="420">
       <div class="disable">

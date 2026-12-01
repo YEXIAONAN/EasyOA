@@ -75,6 +75,12 @@ public class User {
     @Column(name = "totp_secret_encrypted", length = 255)
     private String totpSecretEncrypted;
 
+    @Column(name = "mfa_rebind_required", nullable = false)
+    private boolean mfaRebindRequired;
+
+    @Column(name = "mfa_recovery_pending", nullable = false)
+    private boolean mfaRecoveryPending;
+
     @Column(name = "password_changed_at")
     private Instant passwordChangedAt;
 
@@ -154,6 +160,8 @@ public class User {
     /** 确认绑定：待确认 Secret 转为正式启用。 */
     public void enableTotp() {
         this.totpEnabled = true;
+        this.mfaRebindRequired = false;
+        this.mfaRecoveryPending = false;
     }
 
     /** 解除绑定 / 重置：同时清除加密 Secret，避免残留可用密钥。 */
@@ -165,6 +173,11 @@ public class User {
     public String getTotpSecretEncrypted() {
         return totpSecretEncrypted;
     }
+
+    public void requireMfaRebind() { clearTotp(); this.mfaRebindRequired = true; this.mfaRecoveryPending = false; }
+    public void requireMfaRecovery() { requireMfaRebind(); this.mfaRecoveryPending = true; }
+    public boolean isMfaRebindRequired() { return mfaRebindRequired; }
+    public boolean isMfaRecoveryPending() { return mfaRecoveryPending; }
 
     // --- getters ---
 

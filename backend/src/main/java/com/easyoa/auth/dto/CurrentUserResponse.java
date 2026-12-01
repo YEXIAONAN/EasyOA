@@ -18,9 +18,14 @@ public record CurrentUserResponse(
         String email,
         boolean totpEnabled,
         boolean setupRequired,
+        boolean mfaSetupRequired,
         Instant lastLoginAt) {
 
     public static CurrentUserResponse from(UserProfileResponse profile) {
+        return from(profile, false);
+    }
+
+    public static CurrentUserResponse from(UserProfileResponse profile, boolean mfaSetupRequired) {
         return new CurrentUserResponse(
                 profile.id(),
                 profile.username(),
@@ -30,6 +35,7 @@ public record CurrentUserResponse(
                 profile.email(),
                 profile.totpEnabled(),
                 false,
+                mfaSetupRequired,
                 profile.lastLoginAt());
     }
 }

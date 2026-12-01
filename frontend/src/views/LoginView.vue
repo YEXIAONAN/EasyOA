@@ -21,11 +21,12 @@ const route = useRoute()
 const auth = useAuthStore()
 const notification = useNotificationStore()
 
-const form = reactive({ username: '', password: '', totpCode: '' })
+const form = reactive({ username: '', password: '', totpCode: '', recoveryCode: '' })
 const submitting = ref(false)
 const formError = ref<string | null>(null)
 /** 后端返回 TOTP_REQUIRED 后展示动态验证码输入（账号已绑定动态口令） */
 const totpRequired = ref(false)
+const useRecoveryCode = ref(false)
 
 onMounted(() => {
   // 仅在缺少 CSRF Cookie 时引导一次，避免多余请求与页面跳转造成的中断噪声
@@ -50,15 +51,25 @@ async function submit(): Promise<void> {
   }
   submitting.value = true
   try {
-    await auth.login({
+    const current = await auth.login({
       username: form.username.trim(),
       password: form.password,
-      totpCode: totpRequired.value ? form.totpCode.trim() : undefined,
+      totpCode: totpRequired.value && !useRecoveryCode.value ? form.totpCode.trim() : undefined,
+      recoveryCode: useRecoveryCode.value ? form.recoveryCode.trim() : undefined,
     })
+    if (current.mfaSetupRequired) {
+      await router.replace({ name: 'mfa-setup' })
+      return
+    }
     notification.success(`欢迎回来，${auth.displayName}`)
     const redirect = safeRedirect()
     await router.replace(redirect ?? { name: 'workspace' })
   } catch (error) {
+    if (error instanceof ApiError && error.code === 'MFA_RECOVERY_REQUIRED') {
+      useRecoveryCode.value = true
+      formError.value = error.message
+      return
+    }
     if (error instanceof ApiError && error.code === 'TOTP_REQUIRED') {
       // 第一步（密码）已通过：引导用户补填动态验证码，不清空表单
       totpRequired.value = true
@@ -146,7 +157,7 @@ async function submit(): Promise<void> {
             />
 
             <EasyInput
-              v-if="totpRequired"
+              v-if="totpRequired && !useRecoveryCode"
               v-model="form.totpCode"
               label="动态验证码"
               placeholder="Authenticator 应用中的 6 位数字"
@@ -155,6 +166,19 @@ async function submit(): Promise<void> {
               autocomplete="one-time-code"
               :disabled="submitting"
             />
+
+            <EasyInput
+              v-if="useRecoveryCode"
+              v-model="form.recoveryCode"
+              label="一次性恢复码"
+              placeholder="xxxxxxxx-xxxxxxxx-xxxxxxxx-xxxxxxxx"
+              autocomplete="off"
+              :disabled="submitting"
+            />
+            <button type="button" class="auth__about auth__recovery" @click="useRecoveryCode = !useRecoveryCode; formError = null">
+              {{ useRecoveryCode ? '返回动态口令登录' : '无法使用动态口令？使用恢复码' }}
+            </button>
+            <p v-if="useRecoveryCode" class="auth__desc">密码和恢复码通过后，仅允许重新绑定动态口令。</p>
 
             <p v-if="formError" class="auth__error" role="alert">{{ formError }}</p>
 
@@ -176,6 +200,8 @@ async function submit(): Promise<void> {
 </template>
 
 <style scoped>
+.auth__recovery { border: 0; background: transparent; padding: 0; cursor: pointer; text-align: left; }
+.auth__recovery:hover { text-decoration: underline; }
 .auth__about { display: inline-block; margin-top: var(--easy-space-5); color: var(--easy-text-3); font-size: var(--easy-text-sm); }
 .auth {
   display: grid;

@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { nextTick, ref, watch } from 'vue'
+import { nextTick, ref, watch, onBeforeUnmount } from 'vue'
 import QRCode from 'qrcode'
 
 import { ApiError } from '@/api/errors'
 import { securityApi } from '@/api/modules/security'
 import type { MfaEnrollment } from '@/api/types'
+import RecoveryCodesList from '@/components/security/RecoveryCodesList.vue'
 import EasyButton from '@/components/easy/EasyButton.vue'
 import EasyDialog from '@/components/easy/EasyDialog.vue'
 import EasyInput from '@/components/easy/EasyInput.vue'
@@ -14,19 +15,20 @@ import { useNotificationStore } from '@/stores/notification'
  * 动态口令绑定向导。
  *
  * 交互顺序（与后端一致）：获取 Secret → 扫码 → 输入验证码确认 → 正式启用。
- * Secret 与 otpauth URI 只在本流程中出现一次，关闭即失效。
+ * Secret 与 otpauth URI 的明文关闭即清除；未确认关闭会作废待绑定密钥。
  */
 const open = defineModel<boolean>({ required: true })
 const emit = defineEmits<{ (e: 'bound'): void }>()
 
 const notification = useNotificationStore()
 
-const state = ref<'loading' | 'scan' | 'error'>('loading')
+const state = ref<'loading' | 'scan' | 'recovery' | 'error'>('loading')
 const enrollment = ref<MfaEnrollment | null>(null)
 const code = ref('')
 const error = ref<string | null>(null)
 const submitting = ref(false)
 const confirmed = ref(false)
+const recoveryCodes = ref<string[]>([])
 const canvas = ref<HTMLCanvasElement | null>(null)
 
 async function loadEnrollment(): Promise<void> {
@@ -60,7 +62,12 @@ watch(open, (value) => {
   if (!confirmed.value && enrollment.value) {
     void securityApi.cancelEnrollment().catch(() => undefined)
   }
+  enrollment.value = null
+  code.value = ''
+  recoveryCodes.value = []
+  if (confirmed.value) emit('bound')
 })
+onBeforeUnmount(() => { enrollment.value = null; recoveryCodes.value = []; code.value = '' })
 
 async function confirm(): Promise<void> {
   error.value = null
@@ -70,11 +77,13 @@ async function confirm(): Promise<void> {
   }
   submitting.value = true
   try {
-    await securityApi.confirmEnrollment(code.value.trim())
+    const result = await securityApi.confirmEnrollment(code.value.trim())
     confirmed.value = true
-    open.value = false
-    notification.success('动态口令已启用')
-    emit('bound')
+    enrollment.value = null
+    code.value = ''
+    recoveryCodes.value = result.recoveryCodes
+    state.value = 'recovery'
+    notification.success('动态口令已启用，请保存恢复码')
   } catch (e) {
     error.value = e instanceof ApiError ? e.message : '绑定失败，请重试'
   } finally {
@@ -97,6 +106,8 @@ function copySecret(): void {
     <div v-if="state === 'loading'" class="mfa__hint">正在生成绑定密钥…</div>
 
     <div v-else-if="state === 'error'" class="mfa__error" role="alert">{{ error }}</div>
+
+    <RecoveryCodesList v-else-if="state === 'recovery'" :codes="recoveryCodes" />
 
     <div v-else class="mfa">
       <ol class="mfa__steps">
@@ -130,8 +141,10 @@ function copySecret(): void {
 
     <template #footer>
       <div class="mfa__footer">
-        <EasyButton @click="open = false">取消</EasyButton>
+        <EasyButton v-if="state === 'recovery'" variant="primary" @click="open = false">已保存，完成</EasyButton>
+        <EasyButton v-else @click="open = false">取消</EasyButton>
         <EasyButton
+          v-if="state !== 'recovery'"
           variant="primary"
           :loading="submitting"
           :disabled="state !== 'scan'"

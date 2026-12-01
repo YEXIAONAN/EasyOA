@@ -10,11 +10,11 @@ import { taskApi } from '@/api/modules/tasks'
 import { userApi } from '@/api/modules/users'
 import type {
   ProjectDetail,
+  ProjectTaskStatistics,
   ProjectMemberView,
   ProjectStatus,
   TaskCard,
   TaskPriority,
-  TaskStatusType,
   TaskStatusView,
 } from '@/api/types'
 import EasyAvatar from '@/components/easy/EasyAvatar.vue'
@@ -52,6 +52,7 @@ const projectId = computed(() => Number(route.params.id))
 const detail = ref<ProjectDetail | null>(null)
 const loading = ref(false)
 const loadError = ref<string | null>(null)
+let detailRequest = 0
 
 const tabs = ['overview', 'board', 'tasks', 'members', 'settings'] as const
 type TabName = (typeof tabs)[number]
@@ -72,10 +73,14 @@ const transitionOptions = computed(() =>
 )
 
 async function load(): Promise<void> {
+  const request = ++detailRequest
+  const id = projectId.value
   loading.value = true
   loadError.value = null
   try {
-    detail.value = await projectApi.detail(projectId.value)
+    const result = await projectApi.detail(id)
+    if (request !== detailRequest || id !== projectId.value) return
+    detail.value = result
     syncInfoForm()
     void loadTaskOverview()
     // 命令面板「创建任务」直达：进入看板后自动打开新建任务弹窗
@@ -84,9 +89,12 @@ async function load(): Promise<void> {
       void router.replace({ query: { ...route.query, create: undefined } })
     }
   } catch (error) {
+    if (request !== detailRequest || id !== projectId.value) return
+    detail.value = null
+    taskStats.value = null
     loadError.value = error instanceof ApiError ? error.message : '项目加载失败'
   } finally {
-    loading.value = false
+    if (request === detailRequest) loading.value = false
   }
 }
 
@@ -128,6 +136,7 @@ watch(
 )
 
 watch(activeTab, (tab) => syncRoute(tab))
+watch(projectId, () => { detail.value = null; taskStats.value = null; void load() })
 
 // --- 概览：进度 -------------------------------------------------------------
 const progressInput = ref<number>(0)
@@ -147,31 +156,30 @@ async function saveProgress(): Promise<void> {
 }
 
 // --- 概览：任务统计 ------------------------------------------------------------
-const taskStats = ref<{ total: number; byType: Record<TaskStatusType, number>; overdue: number; blocked: number } | null>(null)
+const taskStats = ref<ProjectTaskStatistics | null>(null)
+const taskStatsLoading = ref(false)
+const taskStatsError = ref<string | null>(null)
+let overviewRequest = 0
 
 async function loadTaskOverview(): Promise<void> {
+  const request = ++overviewRequest
+  const id = projectId.value
+  taskStats.value = null
+  taskStatsError.value = null
+  taskStatsLoading.value = true
   try {
-    const page = await taskApi.list(projectId.value, { size: 100 })
-    const byType: Record<TaskStatusType, number> = { TODO: 0, ACTIVE: 0, REVIEW: 0, DONE: 0, CLOSED: 0 }
-    let overdue = 0
-    let blocked = 0
-    for (const task of page.items) {
-      byType[task.status.systemType] += 1
-      if (task.overdue) overdue += 1
-      if (task.blocked) blocked += 1
+    const result = await taskApi.statistics(id)
+    if (request === overviewRequest && id === projectId.value) taskStats.value = result
+  } catch (error) {
+    if (request === overviewRequest && id === projectId.value) {
+      taskStatsError.value = error instanceof ApiError ? error.message : '任务统计加载失败'
     }
-    taskStats.value = { total: page.total, byType, overdue, blocked }
-  } catch {
-    // 概览统计失败不影响主流程（看板与任务 Tab 会给出明确错误）
-    taskStats.value = null
+  } finally {
+    if (request === overviewRequest) taskStatsLoading.value = false
   }
 }
 
-const doneRatio = computed(() => {
-  if (!taskStats.value || taskStats.value.total === 0) return 0
-  const finished = taskStats.value.byType.DONE + taskStats.value.byType.CLOSED
-  return Math.round((finished * 100) / taskStats.value.total)
-})
+const doneRatio = computed(() => taskStats.value?.completedRatio ?? 0)
 
 // --- 设置：基本信息 ---------------------------------------------------------
 const infoForm = reactive({ name: '', description: '', plannedStartAt: '', plannedEndAt: '' })
@@ -568,15 +576,20 @@ watch(activeTab, (tab) => {
                 <span class="easy-card__title">任务概览</span>
                 <EasyButton size="sm" @click="activeTab = 'board'">打开看板</EasyButton>
               </div>
-              <div v-if="taskStats && taskStats.total > 0" class="easy-card__body task-stats">
+              <p v-if="taskStats" class="easy-card__body easy-muted easy-text-xs">已生效顶层任务；不含子任务与被驳回派发。待派发：{{ taskStats.pendingAssignment }}</p>
+              <div v-if="taskStatsError" class="easy-card__body" role="alert">
+                {{ taskStatsError }} <EasyButton size="sm" @click="loadTaskOverview">重试</EasyButton>
+              </div>
+              <div v-else-if="taskStatsLoading" class="easy-card__body">正在加载任务统计…</div>
+              <div v-else-if="taskStats && taskStats.total > 0" class="easy-card__body task-stats">
                 <div class="task-stats__kpis">
                   <div class="stat-item">
                     <span class="stat-item__label">任务总数</span>
                     <span class="stat-item__value">{{ taskStats.total }}</span>
                   </div>
                   <div class="stat-item">
-                    <span class="stat-item__label">已完成</span>
-                    <span class="stat-item__value stat-item__value--success">{{ taskStats.byType.DONE }}</span>
+                    <span class="stat-item__label">已完成 / 已关闭</span>
+                    <span class="stat-item__value stat-item__value--success">{{ taskStats.byType.DONE + taskStats.byType.CLOSED }}</span>
                   </div>
                   <div class="stat-item">
                     <span class="stat-item__label">进行中</span>
@@ -595,7 +608,7 @@ watch(activeTab, (tab) => {
                   <div class="progress progress--lg">
                     <div class="progress__bar" :style="{ width: `${doneRatio}%` }" />
                   </div>
-                  <span class="progress__value">{{ doneRatio }}%（已完成 / 已关闭占比，按系统状态类型统计）</span>
+                  <span class="progress__value">{{ doneRatio }}% 已结束</span>
                 </div>
               </div>
               <EasyEmpty
@@ -1301,6 +1314,11 @@ watch(activeTab, (tab) => {
   display: flex;
   align-items: center;
   gap: var(--easy-space-3);
+}
+
+.task-stats__completion .progress__value {
+  flex: none;
+  white-space: nowrap;
 }
 
 /* --- 任务列表 ---------------------------------------------------------------- */

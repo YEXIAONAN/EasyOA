@@ -1,6 +1,6 @@
 # EasyOA Distribution / Release 验收记录
 
-历史官方 RC 结论（2026-10-11）：**READY FOR RC TESTING**。官方 `v0.2.0-rc.1` 已自动签名发布并通过 GitHub 重新下载、安装、业务、备份恢复与重启验收；Stable `v0.2.0` 尚未发布。下文按批次保留历史证据，当前远端结果见文末官方 RC 记录。
+历史官方 RC 结论（2026-10-11）：**READY FOR RC TESTING**。官方 `v0.2.0-rc.1` 已自动签名发布并通过 GitHub 重新下载、安装、业务、备份恢复与重启验收。Stable `v0.2.0` 发布准备与本轮修复见文末；下文按批次保留历史证据。
 
 2026-10-19 的本地可靠性与安全修复见文末独立记录；不会替换下文历史验收结论。
 
@@ -280,3 +280,18 @@ Windows 原生 CI 发现 30 tests，16 项执行成功，14 项按 Bash / Docker
 本轮交付本地代码、测试、配置示例与文档。旧部署需先做安全备份，显式加入独立 TOTP 密钥与原 v1 解密密钥，在隔离恢复库演练后再开启受控迁移；旧密钥仅在在线密文已迁完、所有仍保留的备份都有可验证恢复路径时才能移除。丢失匹配密钥不能靠重置随机值修复。自定义审批客户端需适配 expectedVersion，绑定确认客户端需处理一次性 recoveryCodes。
 
 正式发布前仍需维护者审查代码与版本安排，单独授权后运行远端 CI、签名新包、从发行资产重新下载 / 验签、干净安装、包含 MFA 的数据库 + 附件 + 私有配置完整备份恢复和旧部署升级演练。本轮没有生成新的官方签名资产、没有验证原生 Windows Docker 部署、没有操作真实生产数据。现有 linux/amd64 发行范围、Windows 运维命令限制和安全事件链并发分叉等已知边界继续适用；本轮不是全产品安全审计。时间线、模板新功能、站外通知、Dependabot / CodeQL / SBOM 等没有扩展。
+
+## v0.2.0 Stable 发布准备（2026-12-01）
+
+v0.2.0 在 v0.2.0-rc.1 基础上合并成员移除后的任务 / 通知范围、审批并发与过期请求保护、MFA 密钥迁移 / 恢复、项目全量统计、归档项目只读，以及会话与通知查询优化。本次只调整版本、文档和发布前验证，不新增业务功能，不修改 V1–V9 历史迁移。VERSION、Maven、前端 package / lock 已同步为 `0.2.0`。
+
+| 检查 | 本轮结果 |
+| --- | --- |
+| 后端 JDK 21 `./mvnw test` | 150 tests，0 failures / errors / skipped；Testcontainers PostgreSQL 16 |
+| 后端打包 | `./mvnw clean package -DskipTests` 成功，`easyoa-api-0.2.0.jar` 生成；首次打包因本机 `target` 残留重复主类失败，clean 后通过，未修改产品代码 |
+| 前端 Node 22.23.3 | `npm test` 12 tests；严格应用 / 测试类型检查与 `npm run build` 通过 |
+| 脚本回归 | 33 tests，0 failures / errors；4 项原生 PowerShell 用例在本机因缺少 PowerShell 跳过，由 CI Windows Job 覆盖 |
+| Compose | 生产 / 开发 Compose 使用 `.env.example` 插值校验通过 |
+| 版本与空白 | `version.py --tag v0.2.0`、`git diff --check` 通过 |
+
+本机默认 `python3` 为 3.9，低于项目要求的 3.11；以上脚本 Gate 使用 `python3.12` 执行。远端 `v0.2.0` Tag、Release Workflow、六资产上传、GitHub 下载验签、干净安装、备份恢复和旧部署升级演练尚未执行；本节不把本地 Gate 当作官方发布证据，实际结果在远端执行后追加。
